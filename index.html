@@ -14,6 +14,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Gastos">
+<script src="firebase-config.js"></script>
 <style>
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/sg-400.woff2) format("woff2");font-weight:400 500;font-display:swap}
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/sg-600.woff2) format("woff2");font-weight:600;font-display:swap}
@@ -55,10 +56,16 @@ button{cursor:pointer;border:0;background:none;padding:0}
 .year{display:flex;align-items:center;gap:2px;font-weight:700;font-size:1.15rem}
 .year button{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--muted);font-size:1.3rem}
 .year button:hover{background:var(--surface-2)}
-.sync{font-size:.78rem;color:var(--muted);display:flex;align-items:center;gap:6px}
-.sync i{width:7px;height:7px;border-radius:50%;background:var(--muted);display:inline-block}
+.sync{font-size:.78rem;color:var(--muted);display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);min-height:32px;max-width:60%}
+.sync span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sync i{width:7px;height:7px;border-radius:50%;background:var(--muted);display:inline-block;flex:0 0 auto}
 .sync[data-s="ok"] i{background:var(--pos)}
+.sync[data-s="busy"] i{background:#C9A227}
 .sync[data-s="err"] i{background:var(--neg)}
+.sync[data-s="off"]{color:var(--ink);font-weight:600}
+.ttl{display:none;font-weight:700;font-size:1.15rem;padding:6px 0;margin:0}
+.app[data-mode="grupos"] .year,.app[data-mode="grupos"] .months,.app[data-mode="grupos"] #band{display:none}
+.app[data-mode="grupos"] .ttl{display:block}
 .months{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
 .months::-webkit-scrollbar{display:none}
 .mchip{flex:0 0 auto;min-width:48px;padding:7px 10px 9px;border-radius:12px;font-weight:600;font-size:.9rem;color:var(--muted);position:relative;text-align:center}
@@ -185,6 +192,24 @@ select.inp{appearance:auto}
 .toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:50;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 12px 10px 16px;display:flex;align-items:center;gap:14px;font-size:.9rem;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100% - 32px)}
 .toast button{color:var(--bg);font-weight:700;text-decoration:underline;padding:4px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* conta e grupos */
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.82rem;margin:14px 0}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.link{color:var(--accent);font-weight:600;text-decoration:underline;padding:4px 2px}
+.gbtn svg{width:18px;height:18px}
+.note-box{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:.9rem;margin-bottom:14px;overflow-wrap:anywhere}
+.back{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-weight:600;font-size:.9rem;margin:0 0 6px;padding:6px 8px 6px 0}
+.band.in{margin:0 0 16px}
+.seg{display:flex;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:3px;margin:0 0 16px;gap:2px}
+.seg button{flex:1;padding:8px 4px;border-radius:9px;font-weight:600;font-size:.88rem;color:var(--muted);min-height:38px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.field .seg{margin-bottom:10px}
+.split-row{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.split-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.split-row .inp{width:130px;flex:0 0 auto;text-align:right}
+.row .pc.pos{color:var(--pos)} .row .pc.neg{color:var(--neg)}
+.tag{font-size:.72rem;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:1px}
+.mini{min-height:36px;padding:6px 12px;font-size:.85rem;border-radius:10px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -197,7 +222,8 @@ select.inp{appearance:auto}
         <span id="yearLbl"></span>
         <button data-act="year" data-d="1" aria-label="Próximo ano">›</button>
       </div>
-      <div class="sync" id="sync" data-s="ok"><i></i><span>Salvo neste aparelho</span></div>
+      <h1 class="ttl" id="ttl">Grupos</h1>
+      <button class="sync" id="sync" data-act="conta" data-s="ok" aria-label="Conta e sincronização"><i></i><span>Salvo neste aparelho</span></button>
     </div>
     <div class="months" id="months" role="toolbar" aria-label="Meses"></div>
   </header>
@@ -213,6 +239,7 @@ select.inp{appearance:auto}
     <button class="tab" data-act="tab" data-t="entradas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Entradas</button>
     <button class="tab" data-act="tab" data-t="resumo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4v8l6 5"/></svg>Resumo</button>
     <button class="tab" data-act="tab" data-t="ano"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 20V11M10 20V6M15 20v-7M20 20V9"/></svg>Ano</button>
+    <button class="tab" data-act="tab" data-t="grupos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.6"/><path d="M16 14.2c2.4-.3 4.2 1.3 4.6 4.3"/></svg>Grupos</button>
   </div>
 </nav>
 
@@ -246,11 +273,12 @@ var fmtCache = {};
 function moeda(){ return MOEDAS[S.moeda] ? S.moeda : "BRL"; }
 function sym(){ return MOEDAS[moeda()].sym; }
 var fmtNum = new Intl.NumberFormat("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
-function brl(v){
-  var c=moeda();
+function money(v,c){
+  c = MOEDAS[c] ? c : "BRL";
   if(!fmtCache[c]) fmtCache[c]=new Intl.NumberFormat("pt-BR",{style:"currency",currency:c});
   return fmtCache[c].format(v||0).replace(/\u00a0/g," ");
 }
+function brl(v){ return money(v,moeda()); }
 function pct(v,t){ return t ? (v/t*100).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%" : "0%"; }
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
@@ -294,14 +322,14 @@ function moneyInput(v){ return v ? fmtNum.format(v) : ""; }
 /* ---------- estado ---------- */
 var S = {months:{}};
 var now = new Date();
-var ui = {year:now.getFullYear(), month:now.getMonth(), tab:"gastos", filter:null};
+var ui = {year:now.getFullYear(), month:now.getMonth(), tab:"gastos", filter:null, grupo:null, gtab:"despesas"};
 
 try{
   var raw = localStorage.getItem(LS_KEY);
   if(raw){ var p = JSON.parse(raw); if(p && p.months) S = p; }
 }catch(e){}
 
-if(migrar()) saveLocal();
+if(migrar()) gravar();
 
 var ATALHOS_PADRAO = ["Salário 1","Salário 2","Extras"];
 function getAtalhos(){ return Array.isArray(S.atalhos) ? S.atalhos : ATALHOS_PADRAO.slice(); }
@@ -316,10 +344,11 @@ function ensureMonth(k){ if(!S.months[k]) S.months[k] = {gastos:[],entradas:[]};
 function hasData(k){ var m=S.months[k]; return !!(m && ((m.gastos&&m.gastos.length)||(m.entradas&&m.entradas.length))); }
 function prevKey(){ var y=ui.year,m=ui.month-1; if(m<0){m=11;y--;} return {k:key(y,m), name:MESES[m]+(y!==ui.year?" de "+y:"")}; }
 
-function saveLocal(){
+function gravar(){
   try{ localStorage.setItem(LS_KEY, JSON.stringify(S)); }
   catch(e){ toast("Não foi possível salvar: o armazenamento do aparelho está cheio."); }
 }
+function saveLocal(){ gravar(); if(typeof nuvemMudou==="function") nuvemMudou(); }
 function commit(k){
   saveLocal();
   render();
@@ -394,14 +423,17 @@ function render(){
 
   document.querySelectorAll(".tab").forEach(function(t){ if(t.dataset.t===ui.tab) t.setAttribute("aria-current","page"); else t.removeAttribute("aria-current"); });
 
+  document.querySelector(".app").dataset.mode = ui.tab==="grupos" ? "grupos" : "pessoal";
+  var v=document.getElementById("view");
+  if(ui.tab==="grupos") v.innerHTML=viewGrupos();
+  else { renderBand(); v.innerHTML = ui.tab==="gastos"?viewGastos(): ui.tab==="entradas"?viewEntradas(): ui.tab==="resumo"?viewResumo(): viewAno(); }
+
   var fab=document.getElementById("fab");
   if(ui.tab==="gastos"){ fab.hidden=false; fab.innerHTML=plus()+"Novo gasto"; fab.dataset.act="newGasto"; }
   else if(ui.tab==="entradas"){ fab.hidden=false; fab.innerHTML=plus()+"Nova entrada"; fab.dataset.act="newEntrada"; }
+  else if(ui.tab==="grupos" && ui.grupo && C.grupos[ui.grupo] && ui.gtab==="despesas"){ fab.hidden=false; fab.innerHTML=plus()+"Nova despesa"; fab.dataset.act="novaDespesa"; }
   else fab.hidden=true;
-
-  renderBand();
-  var v=document.getElementById("view");
-  v.innerHTML = ui.tab==="gastos"?viewGastos(): ui.tab==="entradas"?viewEntradas(): ui.tab==="resumo"?viewResumo(): viewAno();
+  statusNuvem();
 }
 function plus(){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'; }
 
@@ -520,7 +552,7 @@ function viewAno(){
   var tools='<div class="sec"><h3>Moeda</h3><p class="sub">Muda o símbolo usado em todo o app. Os valores já registrados não são convertidos: R$ 100 passa a aparecer como US$ 100.</p><div class="chips" role="radiogroup" aria-label="Moeda">'+
     Object.keys(MOEDAS).map(function(c){ return '<button class="chip" role="radio" data-act="moeda" data-c="'+c+'" aria-pressed="'+(moeda()===c)+'" aria-checked="'+(moeda()===c)+'"><b>'+MOEDAS[c].sym+'</b> '+MOEDAS[c].nome+'</button>'; }).join("")+'</div></div>'+
     '<div class="sec"><h3>Exportar</h3><p class="sub">Todos os lançamentos de '+ui.year+' numa planilha CSV que abre no Excel.</p><div class="tools"><button class="btn sec2" data-act="export">Exportar CSV de '+ui.year+'</button></div></div>'+
-    '<div class="sec"><h3>Backup</h3><p class="sub">Os dados ficam só neste aparelho. Guarde um backup de vez em quando (no Drive, no e-mail) para não perder nada se trocar de celular. '+lbTxt+'</p>'+
+    '<div class="sec"><h3>Backup</h3><p class="sub">'+(C.user ? 'Seus lançamentos estão guardados na sua conta ('+esc(C.user.email||meuNome())+') e aparecem em todo aparelho em que você entrar. Se quiser, guarde também uma cópia em arquivo. ' : 'Os dados ficam só neste aparelho. Guarde um backup de vez em quando (no Drive, no e-mail) para não perder nada se trocar de celular.'+(NUVEM_OK?' Ou entre numa conta para sincronizar automaticamente. ':' '))+lbTxt+'</p>'+
     '<div class="tools"><button class="btn sec2" data-act="backup">Fazer backup</button><button class="btn sec2" data-act="restore">Restaurar backup</button></div>'+
     '<input type="file" id="restoreInput" accept="application/json,.json" hidden></div>';
   return '<h2>Visão de '+ui.year+'</h2><p class="sub">Soma dos doze meses.</p>'+chart+table+
@@ -789,6 +821,709 @@ function toast(msg,undo){
   toastTimer=setTimeout(function(){ host.innerHTML=""; }, undo?6000:2600);
 }
 
+/* =====================================================================
+   NUVEM: conta, sincronização do controle pessoal e grupos de despesas
+   ===================================================================== */
+var CFG = window.GASTOS_FIREBASE || {};
+var NUVEM_OK = !!(CFG.apiKey && CFG.projectId);
+var C = {auth:null, db:null, user:null, estado:NUVEM_OK?"carregando":"local", grupos:{}, despesas:{}, gruposProntos:false, unsubs:[], gUnsubs:{}};
+var TIPOS = {viagem:{nome:"Viagem",cor:"#2F6FA8"}, casa:{nome:"Casal / casa",cor:"#C2477F"}, projeto:{nome:"Projeto",cor:"#C98A2E"}, outro:{nome:"Outro",cor:"#6E7F8F"}};
+var GCATS = [{nome:"Alimentação",cor:"#C98A2E"},{nome:"Hospedagem",cor:"#2F6FA8"},{nome:"Transporte",cor:"#C9A227"},{nome:"Passeios",cor:"#B8443F"},
+  {nome:"Mercado",cor:"#2E8B6B"},{nome:"Contas da casa",cor:"#7B4F9D"},{nome:"Compras",cor:"#C2477F"},{nome:"Outros",cor:"#6E7F8F"}];
+var G_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.6 3.8-5.4 3.8-3.3 0-5.9-2.7-5.9-6s2.6-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.4 12 2.4 6.8 2.4 2.6 6.6 2.6 11.9s4.2 9.5 9.4 9.5c5.4 0 9-3.8 9-9.2 0-.6-.1-1.1-.2-1.5H12z"/></svg>';
+
+function pad2(n){ return String(n).padStart(2,"0"); }
+function hoje(){ var t=new Date(); return t.getFullYear()+"-"+pad2(t.getMonth()+1)+"-"+pad2(t.getDate()); }
+function token(){ var a=new Uint8Array(15); (window.crypto||window.msCrypto).getRandomValues(a); return Array.prototype.map.call(a,function(b){ return ("0"+b.toString(36)).slice(-2); }).join(""); }
+function meuNome(){ var u=C.user; if(!u) return ""; return (u.displayName||"").trim() || String(u.email||"Eu").split("@")[0]; }
+/* texto canônico (chaves em ordem) para comparar versões sem depender da ordem dos campos */
+function canon(v){
+  if(Array.isArray(v)) return "["+v.map(canon).join(",")+"]";
+  if(v && typeof v==="object") return "{"+Object.keys(v).sort().filter(function(k){ return v[k]!==undefined; }).map(function(k){ return JSON.stringify(k)+":"+canon(v[k]); }).join(",")+"}";
+  return JSON.stringify(v===undefined ? null : v);
+}
+
+/* ---------- sincronização do controle pessoal ----------
+   Cada mês é um documento (users/<conta>/meses/AAAA-MM) e as listas/moeda ficam em users/<conta>/config/app.
+   "base" guarda a última versão que este aparelho sabe que está na nuvem. O que difere da base está pendente
+   de envio; se a nuvem mudou ao mesmo tempo, junta as duas versões lançamento por lançamento. */
+var META_KEY = LS_KEY+":nuvem";
+var meta = (function(){ try{ return JSON.parse(localStorage.getItem(META_KEY))||{}; }catch(e){ return {}; } })();
+if(!meta.base) meta.base={};
+function saveMeta(){ try{ localStorage.setItem(META_KEY, JSON.stringify(meta)); }catch(e){} }
+var CFG_CAMPOS = ["cats","mets","atalhos","moeda"];
+var EMPTY_M = canon({gastos:[],entradas:[]});
+var EMPTY_C = canon({cats:null,mets:null,atalhos:null,moeda:null});
+function cfgAtual(){ var o={}; CFG_CAMPOS.forEach(function(f){ o[f]=S[f]===undefined?null:S[f]; }); return o; }
+function curStr(k){ return k==="@config" ? canon(cfgAtual()) : (S.months[k] ? canon(normalize(S.months[k])) : EMPTY_M); }
+function baseStr(k){ return meta.base[k] || (k==="@config" ? EMPTY_C : EMPTY_M); }
+function pendentes(){
+  var ks={"@config":1};
+  Object.keys(S.months).forEach(function(k){ ks[k]=1; });
+  Object.keys(meta.base).forEach(function(k){ ks[k]=1; });
+  return Object.keys(ks).filter(function(k){ return curStr(k)!==baseStr(k); });
+}
+function merge3(b,l,r){
+  function idx(a){ var o={}; a.forEach(function(x){ if(x && x.id) o[x.id]=x; }); return o; }
+  function igual(a,c){ return canon(a)===canon(c); }
+  var B=idx(b), L=idx(l), out=[], visto={};
+  r.forEach(function(x){
+    visto[x.id]=1;
+    if(L[x.id]) out.push(B[x.id] && igual(L[x.id],B[x.id]) ? x : L[x.id]);   // os dois têm: vale quem mudou aqui
+    else if(!B[x.id] || !igual(x,B[x.id])) out.push(x);                       // novo lá, ou apagado aqui mas editado lá
+  });
+  l.forEach(function(x){ if(!visto[x.id] && (!B[x.id] || !igual(x,B[x.id]))) out.push(x); }); // novo aqui
+  return out;
+}
+var sync=null;
+function remotoMes(k,d){
+  var rm=normalize(JSON.parse(JSON.stringify(d))); delete rm.u;
+  var rs=canon(rm), ls=curStr(k), bs=baseStr(k);
+  if(sync.enviando[k]===rs || ls===rs){ meta.base[k]=rs; return false; }
+  if(ls===bs){ S.months[k]=rm; meta.base[k]=rs; return true; }
+  var b=JSON.parse(bs), l=normalize(S.months[k]);
+  S.months[k]={gastos:merge3(b.gastos,l.gastos,rm.gastos), entradas:merge3(b.entradas,l.entradas,rm.entradas)};
+  meta.base[k]=rs; return true;
+}
+function remotoConfig(d){
+  var r={}; CFG_CAMPOS.forEach(function(f){ r[f]=d[f]===undefined?null:d[f]; });
+  var rs=canon(r), l=cfgAtual(), b=JSON.parse(baseStr("@config")), mudou=false;
+  if(sync.enviando["@config"]===rs || canon(l)===rs){ meta.base["@config"]=rs; return false; }
+  CFG_CAMPOS.forEach(function(f){
+    if(canon(l[f])===canon(b[f]) && canon(l[f])!==canon(r[f])){ if(r[f]===null) delete S[f]; else S[f]=r[f]; mudou=true; }
+  });
+  meta.base["@config"]=rs; return mudou;
+}
+function iniciarSync(uid){
+  if(meta.uid && meta.uid!==uid){
+    var temDados=Object.keys(S.months).some(hasData);
+    if(temDados && !confirm("Este aparelho tem lançamentos de outra conta.\n\nOK: juntar esses lançamentos à conta que acabou de entrar.\nCancelar: tirar esses lançamentos deste aparelho (eles continuam na outra conta).")){
+      S={months:{}}; gravar();
+    }
+    meta={uid:uid, base:{}};
+  }
+  if(!meta.uid) meta={uid:uid, base:{}};
+  saveMeta();
+  var s = sync = {uid:uid, enviando:{}, deNovo:false, vivoM:false, vivoC:false, erro:null, timer:null};
+  C.unsubs.push(FB.onSnapshot(FB.collection(C.db,"users",uid,"meses"),{includeMetadataChanges:true},function(snap){
+    if(sync!==s) return;
+    var mudou=false;
+    snap.docChanges().forEach(function(ch){
+      if(ch.type==="removed" || ch.doc.metadata.hasPendingWrites) return;
+      if(remotoMes(ch.doc.id, ch.doc.data())) mudou=true;
+    });
+    if(!snap.metadata.fromCache) s.vivoM=true;
+    aposRemoto(mudou);
+  }, erroNuvem));
+  C.unsubs.push(FB.onSnapshot(FB.doc(C.db,"users",uid,"config","app"),{includeMetadataChanges:true},function(snap){
+    if(sync!==s) return;
+    var mudou=false;
+    if(snap.exists() && !snap.metadata.hasPendingWrites) mudou=remotoConfig(snap.data());
+    if(!snap.metadata.fromCache) s.vivoC=true;
+    aposRemoto(mudou);
+  }, erroNuvem));
+}
+function aposRemoto(mudou){
+  saveMeta();
+  if(mudou){ migrar(); gravar(); if(!sheetState) render(); else renderSemFolha(); }
+  agendarEnvio(50);
+}
+function renderSemFolha(){ var y=window.scrollY; render(); window.scrollTo(0,y); }
+function erroNuvem(e){ console.warn(e); if(sync){ sync.erro=e; } statusNuvem(); }
+function nuvemMudou(){ if(sync) agendarEnvio(400); }
+function agendarEnvio(ms){ if(!sync) return; clearTimeout(sync.timer); sync.timer=setTimeout(enviar, ms); statusNuvem(); }
+function enviar(){
+  var s=sync; if(!s || !s.vivoM || !s.vivoC) return;
+  pendentes().forEach(function(k){
+    if(s.enviando[k]!==undefined){ s.deNovo=true; return; }
+    var str=curStr(k); s.enviando[k]=str;
+    var ref = k==="@config" ? FB.doc(C.db,"users",s.uid,"config","app") : FB.doc(C.db,"users",s.uid,"meses",k);
+    var dados=JSON.parse(str); dados.u=Date.now();
+    FB.setDoc(ref,dados).then(function(){
+      if(sync!==s) return; meta.base[k]=str; saveMeta(); s.erro=null;
+    }).catch(function(e){
+      console.warn(e); if(sync===s){ s.erro=e; agendarEnvio(30000); }
+    }).then(function(){
+      if(sync!==s) return; delete s.enviando[k];
+      if(s.deNovo){ s.deNovo=false; agendarEnvio(300); }
+      statusNuvem();
+    });
+  });
+  statusNuvem();
+}
+function statusNuvem(){
+  var el=document.getElementById("sync"); if(!el) return;
+  var st, tx;
+  if(!NUVEM_OK){ st="ok"; tx="Salvo neste aparelho"; }
+  else if(!C.user){
+    if(C.estado==="carregando"){ st="busy"; tx="Abrindo…"; }
+    else if(C.estado==="falhou"){ st="ok"; tx="Salvo neste aparelho"; }
+    else { st="off"; tx="Entrar"; }
+  } else {
+    var p=pendentes().length, vivo=sync && sync.vivoM && sync.vivoC;
+    if(sync && sync.erro && navigator.onLine){ st="err"; tx="Erro ao sincronizar"; }
+    else if(!navigator.onLine){ st="busy"; tx=p ? "Sem internet · "+p+" a enviar" : "Sem internet"; }
+    else if(p || !vivo){ st="busy"; tx="Sincronizando…"; }
+    else { st="ok"; tx="Sincronizado"; }
+  }
+  el.dataset.s=st; el.querySelector("span").textContent=tx;
+  el.title = C.user ? "Conta: "+(C.user.email||meuNome()) : "";
+}
+window.addEventListener("online",function(){ statusNuvem(); agendarEnvio(200); });
+window.addEventListener("offline",statusNuvem);
+
+/* ---------- inicialização e login ---------- */
+function carregarFB(){
+  if(window.FB) return Promise.resolve();
+  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src="firebase.js"; sc.onload=ok; sc.onerror=falha; document.head.appendChild(sc); });
+}
+function iniciarNuvem(){
+  if(!NUVEM_OK){ statusNuvem(); return; }
+  carregarFB().then(function(){
+    var app=FB.initializeApp(CFG);
+    C.auth=FB.initializeAuth(app,{persistence:[FB.indexedDBLocalPersistence,FB.browserLocalPersistence], popupRedirectResolver:FB.browserPopupRedirectResolver});
+    C.auth.languageCode="pt-BR";
+    try{ C.db=FB.initializeFirestore(app,{localCache:FB.persistentLocalCache({tabManager:FB.persistentMultipleTabManager()})}); }
+    catch(e){ C.db=FB.initializeFirestore(app,{}); }
+    FB.onAuthStateChanged(C.auth, mudouUsuario);
+  }).catch(function(e){ console.warn(e); C.estado="falhou"; statusNuvem(); if(ui.tab==="grupos") render(); });
+}
+function pararTudo(){
+  C.unsubs.forEach(function(f){ try{ f(); }catch(e){} }); C.unsubs=[];
+  Object.keys(C.gUnsubs).forEach(function(g){ try{ C.gUnsubs[g](); }catch(e){} }); C.gUnsubs={};
+  C.grupos={}; C.despesas={}; C.gruposProntos=false;
+  if(sync) clearTimeout(sync.timer);
+  sync=null;
+}
+function mudouUsuario(u){
+  pararTudo();
+  C.user=u||null; C.estado="pronto";
+  if(u){
+    iniciarSync(u.uid); ouvirGrupos(u.uid);
+    if(sheetState && sheetState.type==="conta") closeSheet();
+  } else ui.grupo=null;
+  render();
+  tratarConvite();
+}
+function authErro(e){
+  var c=(e && e.code)||"";
+  var M={"auth/invalid-email":"Esse e-mail não parece válido.","auth/missing-email":"Digite seu e-mail.","auth/missing-password":"Digite a senha.",
+    "auth/invalid-credential":"E-mail ou senha incorretos.","auth/wrong-password":"E-mail ou senha incorretos.","auth/invalid-login-credentials":"E-mail ou senha incorretos.",
+    "auth/user-not-found":"Não existe conta com esse e-mail. Toque em Criar conta.","auth/email-already-in-use":"Já existe uma conta com esse e-mail. Toque em Entrar.",
+    "auth/weak-password":"A senha precisa ter pelo menos 6 caracteres.","auth/too-many-requests":"Muitas tentativas seguidas. Espere alguns minutos e tente de novo.",
+    "auth/network-request-failed":"Sem internet. Conecte-se e tente de novo.","auth/popup-blocked":"O navegador bloqueou a janela do Google. Libere janelas pop-up ou entre com e-mail e senha.",
+    "auth/popup-closed-by-user":"","auth/cancelled-popup-request":"","auth/user-cancelled":"",
+    "auth/unauthorized-domain":"Este endereço ainda não foi autorizado no Firebase (passo 3 do LEIA-ME).",
+    "auth/operation-not-allowed":"Esse jeito de entrar ainda não foi ativado no Firebase (passo 3 do LEIA-ME).",
+    "auth/account-exists-with-different-credential":"Esse e-mail já tem conta com senha. Entre com e-mail e senha."};
+  return c in M ? M[c] : "Não deu certo ("+(c||String(e))+"). Tente de novo.";
+}
+function ocupado(on){
+  document.querySelectorAll("#sheet button").forEach(function(b){ b.disabled=!!on; });
+}
+function contaSheet(opt){
+  opt=opt||{};
+  if(!NUVEM_OK){
+    openSheet('<h2 id="sheetTitle">Conta</h2><p class="sub">Por enquanto os dados ficam só neste aparelho. Login, sincronização entre celular e computador e grupos aparecem aqui assim que as contas forem ativadas (veja o LEIA-ME).</p><div class="actions"><button class="btn" data-act="close">Entendi</button></div>',{type:"info"});
+    return;
+  }
+  if(C.estado==="falhou"){
+    openSheet('<h2 id="sheetTitle">Conta</h2><p class="sub">Não foi possível abrir a parte de contas, provavelmente por falta de internet. Seus lançamentos continuam salvos neste aparelho. Conecte-se e abra o app de novo.</p><div class="actions"><button class="btn" data-act="close">Entendi</button></div>',{type:"info"});
+    return;
+  }
+  if(C.estado==="carregando"){ toast("Abrindo a conta… tente de novo em instantes."); return; }
+  if(C.user){ minhaContaSheet(); return; }
+  var criar = opt.modo==="criar";
+  var h='<h2 id="sheetTitle">'+(criar?"Criar conta":"Entrar")+'</h2>'+
+    '<p class="sub">'+esc(opt.motivo || "Com uma conta, seus lançamentos ficam guardados na nuvem e aparecem no celular e no computador. Também dá para criar grupos e dividir despesas.")+'</p>'+
+    '<button class="btn sec2 wide gbtn" data-act="google">'+G_ICON+'Continuar com Google</button>'+
+    '<div class="or">ou com e-mail</div>'+
+    (criar?'<div class="field"><label for="cNome">Seu nome</label><input class="inp" id="cNome" autocomplete="name" placeholder="Como os grupos vão te ver" value="'+esc(opt.nome||"")+'"></div>':'')+
+    '<div class="field"><label for="cEmail">E-mail</label><input class="inp" id="cEmail" type="email" autocomplete="email" inputmode="email" value="'+esc(opt.email||"")+'"></div>'+
+    '<div class="field"><label for="cSenha">Senha'+(criar?' (pelo menos 6 caracteres)':'')+'</label><input class="inp" id="cSenha" type="password" autocomplete="'+(criar?'new-password':'current-password')+'"></div>'+
+    '<div class="err" id="fErr" role="alert"></div>'+
+    '<button class="btn wide" data-act="'+(criar?'criarConta':'entrar')+'">'+(criar?'Criar conta':'Entrar')+'</button>'+
+    '<p class="sub" style="text-align:center;margin:14px 0 0">'+(criar
+      ? 'Já tem conta? <button class="link" data-act="modoConta" data-m="entrar">Entrar</button>'
+      : 'Não tem conta? <button class="link" data-act="modoConta" data-m="criar">Criar conta</button> · <button class="link" data-act="esqueci">Esqueci a senha</button>')+'</p>';
+  openSheet(h,{type:"conta",modo:criar?"criar":"entrar",motivo:opt.motivo||""});
+}
+function lerConta(){
+  var n=document.getElementById("cNome"), e=document.getElementById("cEmail"), s=document.getElementById("cSenha");
+  return {nome:n?n.value.trim():"", email:e?e.value.trim():"", senha:s?s.value:""};
+}
+function entrar(){
+  var d=lerConta();
+  if(!d.email) return showErr("Digite seu e-mail.","cEmail");
+  if(!d.senha) return showErr("Digite a senha.","cSenha");
+  ocupado(true); showErr("");
+  FB.signInWithEmailAndPassword(C.auth,d.email,d.senha).catch(function(e){ ocupado(false); showErr(authErro(e)); });
+}
+function criarConta(){
+  var d=lerConta();
+  if(!d.nome) return showErr("Digite seu nome. É como as pessoas dos grupos vão te ver.","cNome");
+  if(!d.email) return showErr("Digite seu e-mail.","cEmail");
+  if(d.senha.length<6) return showErr("A senha precisa ter pelo menos 6 caracteres.","cSenha");
+  ocupado(true); showErr("");
+  FB.createUserWithEmailAndPassword(C.auth,d.email,d.senha).then(function(cred){
+    return FB.updateProfile(cred.user,{displayName:d.nome}).then(function(){ C.user=C.auth.currentUser||cred.user; render(); });
+  }).catch(function(e){ ocupado(false); showErr(authErro(e)); });
+}
+function entrarGoogle(){
+  showErr(""); ocupado(true);
+  FB.signInWithPopup(C.auth,new FB.GoogleAuthProvider()).catch(function(e){ ocupado(false); showErr(authErro(e)); });
+}
+function esqueci(){
+  var d=lerConta();
+  if(!d.email) return showErr("Digite seu e-mail acima e toque de novo em Esqueci a senha.","cEmail");
+  ocupado(true);
+  FB.sendPasswordResetEmail(C.auth,d.email).then(function(){
+    ocupado(false); showErr("");
+    toast("Se existir conta com esse e-mail, chegou um link para criar nova senha. Veja também o spam.");
+  }).catch(function(e){ ocupado(false); showErr(authErro(e)); });
+}
+function minhaContaSheet(){
+  var u=C.user, p=pendentes().length;
+  var est = !navigator.onLine ? "Sem internet agora. "+(p?p+(p===1?" alteração será enviada":" alterações serão enviadas")+" quando a conexão voltar.":"Tudo o que você lançou já está na conta.")
+    : p ? "Enviando "+p+(p===1?" alteração…":" alterações…") : "Tudo sincronizado.";
+  openSheet('<h2 id="sheetTitle">Sua conta</h2>'+
+    '<div class="note-box"><b>'+esc(meuNome())+'</b><br>'+esc(u.email||"")+'</div>'+
+    '<p class="sub">Seus gastos, entradas e listas aparecem em todo celular ou computador em que você entrar com esta conta. '+esc(est)+'</p>'+
+    '<div class="field"><label for="cNome">Seu nome nos grupos</label><div class="lrow" style="margin:0"><input class="inp" id="cNome" value="'+esc(meuNome())+'" autocomplete="name"><button class="btn sec2" data-act="salvarNome">Salvar</button></div></div>'+
+    '<div class="err" id="fErr"></div>'+
+    '<div class="actions"><button class="btn sec2" data-act="close">Fechar</button><button class="btn danger" data-act="sairConta">Sair da conta</button></div>',
+    {type:"minhaConta"});
+}
+function salvarNome(){
+  var n=document.getElementById("cNome").value.trim();
+  if(!n) return showErr("Digite um nome.","cNome");
+  var u=C.auth.currentUser; if(!u) return;
+  ocupado(true);
+  FB.updateProfile(u,{displayName:n}).then(function(){
+    C.user=C.auth.currentUser;
+    Object.keys(C.grupos).forEach(function(g){
+      var up={}; up["perfis."+u.uid]={nome:n, email:u.email||""};
+      FB.updateDoc(FB.doc(C.db,"grupos",g),up).catch(function(e){ console.warn(e); });
+    });
+    closeSheet(); render(); toast("Nome atualizado");
+  }).catch(function(e){ ocupado(false); showErr(authErro(e)); });
+}
+function sairSheet(){
+  var p=pendentes().length;
+  openSheet('<h2 id="sheetTitle">Sair da conta</h2>'+
+    '<p class="sub">Tudo o que já foi sincronizado continua guardado na conta. E a cópia que está neste aparelho?</p>'+
+    (p?'<div class="note-box" style="color:var(--neg)">'+p+(p===1?' alteração ainda não foi enviada':' alterações ainda não foram enviadas')+' para a conta. Se apagar agora, '+(p===1?'ela se perde':'elas se perdem')+'. Conecte-se à internet e espere aparecer "Sincronizado".</div>':'')+
+    '<div class="stack"><button class="btn sec2" data-act="sair" data-apagar="0">Sair e manter neste aparelho</button>'+
+    '<button class="btn danger" data-act="sair" data-apagar="1">Sair e apagar deste aparelho</button>'+
+    '<button class="btn sec2" data-act="close">Cancelar</button></div>',{type:"sair"});
+}
+function sair(apagar){
+  if(apagar){ S={months:{}}; gravar(); meta={base:{}}; saveMeta(); }
+  closeSheet(); ui.grupo=null;
+  FB.signOut(C.auth).then(function(){ toast(apagar?"Você saiu e os dados foram tirados deste aparelho":"Você saiu da conta"); });
+}
+
+/* ---------- grupos ---------- */
+function ouvirGrupos(uid){
+  C.unsubs.push(FB.onSnapshot(FB.query(FB.collection(C.db,"grupos"),FB.where("membros","array-contains",uid)),function(snap){
+    var novos={};
+    snap.forEach(function(d){ novos[d.id]=Object.assign({},d.data(),{id:d.id}); });
+    Object.keys(C.gUnsubs).forEach(function(g){ if(!novos[g]){ C.gUnsubs[g](); delete C.gUnsubs[g]; delete C.despesas[g]; } });
+    Object.keys(novos).forEach(function(g){ if(!C.gUnsubs[g]) ouvirDespesas(g); });
+    C.grupos=novos;
+    if(!snap.metadata.fromCache) C.gruposProntos=true;
+    if(C.esperando && novos[C.esperando]) C.esperando=null;
+    if(ui.grupo && !novos[ui.grupo] && C.gruposProntos && ui.grupo!==C.esperando){
+      if(sheetState && sheetState.gid===ui.grupo) closeSheet();
+      ui.grupo=null;
+    }
+    if(ui.tab==="grupos") renderSemFolha();
+    tratarConvite();
+  }, function(e){ console.warn(e); }));
+}
+function ouvirDespesas(g){
+  C.gUnsubs[g]=FB.onSnapshot(FB.collection(C.db,"grupos",g,"despesas"),function(snap){
+    var a=[]; snap.forEach(function(d){ a.push(Object.assign({},d.data(),{id:d.id})); });
+    C.despesas[g]=a;
+    if(ui.tab==="grupos") renderSemFolha();
+  }, function(e){ console.warn(e); });
+}
+function gm(v,g){ return money(v,g && g.moeda); }
+function nomeDe(g,u){
+  if(C.user && u===C.user.uid) return "Você";
+  var p=g.perfis && g.perfis[u];
+  return (p && p.nome) || "Ex-participante";
+}
+function pessoas(g,extra){
+  var l=(g.membros||[]).slice();
+  if(extra){ [extra.pagou].concat(Object.keys(extra.partes||{})).forEach(function(u){ if(u && l.indexOf(u)<0) l.push(u); }); }
+  return l;
+}
+function saldos(g){
+  var b={};
+  (g.membros||[]).forEach(function(u){ b[u]=0; });
+  (C.despesas[g.id]||[]).forEach(function(d){
+    var v=Number(d.valor)||0;
+    b[d.pagou]=(b[d.pagou]||0)+v;
+    Object.keys(d.partes||{}).forEach(function(u){ b[u]=(b[u]||0)-(Number(d.partes[u])||0); });
+  });
+  Object.keys(b).forEach(function(u){ b[u]=Math.round(b[u]*100)/100; });
+  return b;
+}
+function sugerirAcertos(b){
+  var dev=[], cred=[], out=[];
+  Object.keys(b).forEach(function(u){ if(b[u]<-0.004) dev.push({u:u,v:-b[u]}); else if(b[u]>0.004) cred.push({u:u,v:b[u]}); });
+  dev.sort(function(a,c){ return c.v-a.v; }); cred.sort(function(a,c){ return c.v-a.v; });
+  var i=0, j=0;
+  while(i<dev.length && j<cred.length){
+    var v=Math.round(Math.min(dev[i].v,cred[j].v)*100)/100;
+    if(v>0) out.push({de:dev[i].u, para:cred[j].u, v:v});
+    dev[i].v-=v; cred[j].v-=v;
+    if(dev[i].v<0.005) i++;
+    if(cred[j].v<0.005) j++;
+  }
+  return out;
+}
+function situacao(v,g){
+  if(v>0.004) return {t:"recebe "+gm(v,g), c:"pos"};
+  if(v<-0.004) return {t:"deve "+gm(-v,g), c:"neg"};
+  return {t:"em dia", c:""};
+}
+function viewGrupos(){
+  var intro='<p class="sub">Divida as despesas de uma viagem, da casa ou de um projeto. Cada pessoa lança o que pagou e o app mostra quem deve quanto a quem.</p>';
+  if(!NUVEM_OK) return intro+'<div class="empty"><p>Os grupos precisam de login, e as contas ainda não foram ativadas neste app.</p><p class="sub" style="margin:0">Quem cuida do app: siga o passo a passo do LEIA-ME.</p></div>';
+  if(C.estado==="falhou") return '<div class="empty"><p>Sem conexão com a conta. Conecte-se à internet e abra o app de novo.</p></div>';
+  if(!C.user) return intro+'<div class="empty"><p>'+(C.estado==="carregando"?"Abrindo…":"Entre na sua conta para criar grupos ou participar de um.")+'</p>'+(C.estado==="carregando"?'':'<button class="btn" data-act="conta">Entrar ou criar conta</button>')+'</div>';
+  if(ui.grupo && C.grupos[ui.grupo]) return viewGrupo(C.grupos[ui.grupo]);
+  if(ui.grupo && (!C.gruposProntos || ui.grupo===C.esperando)) return '<p class="sub">Abrindo o grupo…</p>';
+  ui.grupo=null;
+  var ids=Object.keys(C.grupos).sort(function(a,b){ return String(C.grupos[a].nome).localeCompare(String(C.grupos[b].nome),"pt-BR"); });
+  if(!ids.length) return intro+'<div class="empty"><p>'+(C.gruposProntos?"Você ainda não está em nenhum grupo.":"Carregando grupos…")+'</p>'+
+    '<div class="stack"><button class="btn" data-act="novoGrupo">Criar grupo</button></div>'+
+    '<p class="sub" style="margin:14px 0 0">Para entrar no grupo de outra pessoa, peça a ela o link de convite.</p></div>';
+  var me=C.user.uid;
+  return '<p class="sub">Toque num grupo para ver as despesas e os saldos.</p><div class="list">'+ids.map(function(id){
+    var g=C.grupos[id], t=TIPOS[g.tipo]||TIPOS.outro, s=situacao(saldos(g)[me]||0,g), n=(g.membros||[]).length;
+    return '<button class="row" data-act="abrirGrupo" data-id="'+esc(id)+'"><span class="ic" style="background:'+t.cor+'">'+esc(String(g.nome||"?").charAt(0).toUpperCase())+'</span>'+
+      '<span class="tx"><span class="t" style="display:block">'+esc(g.nome)+'</span><span class="m"><span>'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</span></span></span>'+
+      '<span><span class="pc '+s.c+'" style="display:block;font-size:.85rem;font-weight:600">'+s.t+'</span></span></button>';
+  }).join("")+'</div><div class="stack" style="margin-top:14px"><button class="btn sec2" data-act="novoGrupo">Criar grupo</button></div>';
+}
+function despesasOrdenadas(g){
+  return (C.despesas[g.id]||[]).slice().sort(function(a,b){
+    if(a.data!==b.data) return a.data<b.data?1:-1;
+    return (b.criadoEm||0)-(a.criadoEm||0);
+  });
+}
+function viewGrupo(g){
+  var me=C.user.uid, b=saldos(g), meu=b[me]||0, total=0, minha=0, t=TIPOS[g.tipo]||TIPOS.outro, n=(g.membros||[]).length;
+  (C.despesas[g.id]||[]).forEach(function(d){ if(d.tipo!=="acerto"){ total+=Number(d.valor)||0; minha+=Number((d.partes||{})[me])||0; } });
+  var h='<button class="back" data-act="voltarGrupos">‹ Todos os grupos</button><h2>'+esc(g.nome)+'</h2><p class="sub">'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</p>'+
+    '<section class="band in">'+guilloche()+'<div class="lbl">'+(meu>0.004?"Você tem a receber":meu<-0.004?"Você deve":"Seu saldo no grupo")+'</div>'+
+    '<div class="big">'+gm(Math.abs(meu),g)+'</div><div class="split"><div><b>'+gm(total,g)+'</b><span>Gasto pelo grupo</span></div><div><b>'+gm(minha,g)+'</b><span>Sua parte</span></div></div>'+
+    (Math.abs(meu)<=0.004 && total>0 ? '<div class="note">Você está em dia com o grupo.</div>':'')+'</section>'+
+    '<div class="seg" role="tablist">'+[["despesas","Despesas"],["saldos","Saldos"],["grupo","Pessoas"]].map(function(x){
+      return '<button role="tab" data-act="gtab" data-t="'+x[0]+'" aria-pressed="'+(ui.gtab===x[0])+'" aria-selected="'+(ui.gtab===x[0])+'">'+x[1]+'</button>'; }).join("")+'</div>';
+  if(ui.gtab==="saldos") return h+viewSaldos(g,b);
+  if(ui.gtab==="grupo") return h+viewPessoas(g,b);
+  return h+viewDespesas(g);
+}
+function viewDespesas(g){
+  var ds=despesasOrdenadas(g), me=C.user.uid;
+  if(!ds.length) return '<div class="empty"><p>Nenhuma despesa ainda.'+((g.membros||[]).length<2?' Convide as pessoas do grupo e comece a lançar.':'')+'</p><div class="stack">'+
+    '<button class="btn" data-act="novaDespesa">Lançar despesa</button>'+((g.membros||[]).length<2?'<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button>':'')+'</div></div>';
+  var grupos=[], last=null;
+  ds.forEach(function(d){ var k=d.data||""; if(k!==last){ grupos.push({d:k,items:[]}); last=k; } grupos[grupos.length-1].items.push(d); });
+  return grupos.map(function(gr){
+    return '<div class="day">'+dayLabel(gr.d)+'</div><div class="list">'+gr.items.map(function(d){
+      if(d.tipo==="acerto"){
+        var para=Object.keys(d.partes||{})[0];
+        return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:var(--accent)">⇄</span>'+
+          '<span class="tx"><span class="t" style="display:block">'+esc(nomeDe(g,d.pagou))+' pagou '+esc(nomeDe(g,para).replace(/^Você$/,"você"))+'</span><span class="m"><span>Acerto de contas</span></span></span>'+
+          '<span class="v">'+gm(d.valor,g)+'</span></button>';
+      }
+      var minha=Number((d.partes||{})[me])||0, ef;
+      if(d.pagou===me){ var emp=Math.round(((Number(d.valor)||0)-minha)*100)/100; ef = emp>0.004 ? {t:"emprestou "+gm(emp,g),c:"pos"} : {t:"só sua",c:""}; }
+      else ef = minha>0.004 ? {t:"sua parte "+gm(minha,g),c:"neg"} : {t:"fora da divisão",c:""};
+      var c=GCATS.filter(function(x){ return x.nome===d.cat; })[0] || GCATS[GCATS.length-1];
+      return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:'+c.cor+'">'+esc(String(d.desc||c.nome).charAt(0).toUpperCase())+'</span>'+
+        '<span class="tx"><span class="t" style="display:block">'+esc(d.desc||c.nome)+'</span><span class="m"><span>'+esc(nomeDe(g,d.pagou))+' pagou</span></span></span>'+
+        '<span><span class="v" style="display:block;text-align:right">'+gm(d.valor,g)+'</span><span class="pc '+ef.c+'" style="display:block">'+ef.t+'</span></span></button>';
+    }).join("")+'</div>';
+  }).join("");
+}
+function viewSaldos(g,b){
+  var us=pessoas(g); Object.keys(b).forEach(function(u){ if(us.indexOf(u)<0 && Math.abs(b[u])>0.004) us.push(u); });
+  var h='<div class="sec"><h3 style="margin-bottom:10px">Saldo de cada pessoa</h3><div class="list">'+us.map(function(u){
+    var s=situacao(b[u]||0,g);
+    return '<div class="row"><span class="ic" style="background:'+(s.c==="pos"?"var(--pos)":s.c==="neg"?"var(--neg)":"#6E7F8F")+'">'+esc(nomeDe(g,u).charAt(0))+'</span><span class="tx"><span class="t" style="display:block">'+esc(nomeDe(g,u))+'</span></span><span class="v '+s.c+'">'+s.t+'</span></div>';
+  }).join("")+'</div></div>';
+  var ac=sugerirAcertos(b);
+  h+='<div class="sec"><h3>Como acertar</h3>';
+  if(!ac.length) h+='<p class="sub">Todo mundo está em dia.</p>';
+  else h+='<p class="sub">O jeito com menos transferências para todo mundo ficar em dia. Depois que alguém pagar, toque em Registrar.</p><div class="list">'+ac.map(function(a){
+    return '<div class="row"><span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(nomeDe(g,a.de))+' → '+esc(nomeDe(g,a.para))+'</span><span class="m"><span>'+gm(a.v,g)+'</span></span></span>'+
+      '<button class="btn sec2 mini" data-act="acertoSug" data-de="'+esc(a.de)+'" data-para="'+esc(a.para)+'" data-v="'+a.v+'">Registrar</button></div>';
+  }).join("")+'</div>';
+  h+='<div class="tools" style="margin-top:12px"><button class="btn sec2" data-act="novoAcerto">Registrar outro pagamento</button></div></div>';
+  return h;
+}
+function linkConvite(g){ return location.origin+location.pathname+"#entrar="+g.id+"."+g.convite+"."+encodeURIComponent(g.nome||""); }
+function viewPessoas(g,b){
+  var me=C.user.uid, dono=g.dono===me;
+  var h='<div class="sec"><h3>Convidar pessoas</h3><p class="sub">Mande o link pelo WhatsApp ou e-mail. Quem abrir e entrar na conta passa a fazer parte do grupo.</p>'+
+    '<div class="tools"><button class="btn" data-act="compartilhar">Compartilhar link</button><button class="btn sec2" data-act="copiarLink">Copiar link</button>'+
+    (dono?'<button class="btn sec2" data-act="novoLink">Gerar novo link</button>':'')+'</div>'+
+    (dono?'<p class="sub" style="margin-top:8px">Gerar um novo link faz o anterior parar de funcionar.</p>':'')+'</div>';
+  h+='<div class="sec"><h3 style="margin-bottom:10px">Pessoas no grupo</h3><div class="list">'+(g.membros||[]).map(function(u){
+    var p=(g.perfis||{})[u]||{}, s=situacao(b[u]||0,g);
+    return '<div class="row"><span class="ic" style="background:#6E7F8F">'+esc(nomeDe(g,u).charAt(0))+'</span><span class="tx"><span class="t" style="display:block">'+esc(u===me?(p.nome||meuNome())+" (você)":nomeDe(g,u))+(u===g.dono?'<span class="tag">criou</span>':'')+'</span>'+
+      '<span class="m"><span>'+esc(p.email||"")+'</span></span></span>'+
+      (dono && u!==me ? '<button class="btn danger mini" data-act="removerMembro" data-u="'+esc(u)+'">Remover</button>' : '<span class="pc '+s.c+'">'+s.t+'</span>')+'</div>';
+  }).join("")+'</div></div>';
+  h+='<div class="sec"><h3>Grupo</h3><div class="tools"><button class="btn sec2" data-act="editarGrupo">Editar nome, tipo e moeda</button>'+
+    (dono?'<button class="btn danger" data-act="excluirGrupo">Excluir grupo</button>':'<button class="btn danger" data-act="sairGrupo">Sair do grupo</button>')+'</div></div>';
+  return h;
+}
+function salvarNuvem(p){ return p.catch(function(e){ console.warn(e); toast("Não foi possível salvar na nuvem ("+((e&&e.code)||"erro")+")."); }); }
+function grupoRef(gid){ return FB.doc(C.db,"grupos",gid); }
+
+function grupoSheet(g){
+  var isNew=!g; g=g||{tipo:"viagem",moeda:"BRL",nome:""};
+  openSheet('<h2 id="sheetTitle">'+(isNew?"Novo grupo":"Editar grupo")+'</h2>'+
+    '<div class="field"><label for="gNome">Nome do grupo</label><input class="inp" id="gNome" value="'+esc(g.nome)+'" placeholder="Ex.: Viagem a Salvador, Nossa casa, Formatura" maxlength="60"'+(isNew?' autofocus':'')+'></div>'+
+    '<div class="field"><span class="fl">Tipo</span><div class="chips" role="radiogroup">'+Object.keys(TIPOS).map(function(t){
+      return '<button type="button" class="chip" data-act="pick" data-g="tipo" data-v="'+t+'" aria-pressed="'+(g.tipo===t)+'"><span class="dot" style="background:'+TIPOS[t].cor+'"></span>'+TIPOS[t].nome+'</button>'; }).join("")+'</div></div>'+
+    '<div class="field"><span class="fl">Moeda</span><div class="chips" role="radiogroup">'+Object.keys(MOEDAS).map(function(c){
+      return '<button type="button" class="chip" data-act="pick" data-g="moeda" data-v="'+c+'" aria-pressed="'+(g.moeda===c)+'"><b>'+MOEDAS[c].sym+'</b> '+MOEDAS[c].nome+'</button>'; }).join("")+'</div></div>'+
+    '<div class="err" id="fErr"></div><div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="salvarGrupo">'+(isNew?"Criar grupo":"Salvar")+'</button></div>',
+    {type:"grupo", gid:g.id||null, tipo:g.tipo, moeda:g.moeda});
+}
+function salvarGrupo(){
+  var st=sheetState, nome=document.getElementById("gNome").value.trim();
+  if(!nome) return showErr("Dê um nome ao grupo.","gNome");
+  if(st.gid){
+    salvarNuvem(FB.updateDoc(grupoRef(st.gid),{nome:nome,tipo:st.tipo,moeda:st.moeda}));
+    closeSheet(); toast("Grupo atualizado"); return;
+  }
+  var me=C.user.uid, gid=uid()+uid(), perfis={};
+  perfis[me]={nome:meuNome(), email:C.user.email||""};
+  var g={nome:nome,tipo:st.tipo,moeda:st.moeda,dono:me,membros:[me],perfis:perfis,convite:token(),criadoEm:Date.now()};
+  salvarNuvem(FB.setDoc(grupoRef(gid),g));
+  C.grupos[gid]=Object.assign({},g,{id:gid});
+  ui.grupo=gid; ui.gtab="despesas";
+  closeSheet(); render(); window.scrollTo({top:0});
+  toast("Grupo criado. Convide as pessoas pela aba Pessoas.");
+}
+
+function despesaSheet(g,d){
+  var me=C.user.uid, isNew=!d; d=d||{};
+  var part={}, vals={};
+  if(isNew) (g.membros||[]).forEach(function(u){ part[u]=true; });
+  else Object.keys(d.partes||{}).forEach(function(u){ part[u]=true; vals[u]=moneyInput(d.partes[u]); });
+  var st={type:"despesa", gid:g.id, id:d.id||null, isNew:isNew, pagou:d.pagou||me, cat:d.cat||"Outros", modo:d.modo||"igual", part:part, vals:vals,
+    valor:moneyInput(d.valor), desc:d.desc||"", data:d.data||hoje(), criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null};
+  dsDraw(st,true);
+}
+function dsRead(){
+  var st=sheetState; if(!st || st.type!=="despesa") return st;
+  var v=document.getElementById("fValor"); if(v) st.valor=v.value;
+  var de=document.getElementById("fDesc"); if(de) st.desc=de.value;
+  var da=document.getElementById("fData"); if(da) st.data=da.value;
+  document.querySelectorAll("#sheet .split-row input").forEach(function(i){ st.vals[i.dataset.u]=i.value; });
+  return st;
+}
+function dsDraw(st,first){
+  var g=C.grupos[st.gid]; if(!g){ closeSheet(); return; }
+  var ps=pessoas(g,{pagou:st.pagou,partes:Object.assign({},st.part,st.vals)}), sy=MOEDAS[g.moeda]?MOEDAS[g.moeda].sym:"R$";
+  var h='<h2 id="sheetTitle">'+(st.isNew?"Nova despesa":"Editar despesa")+'</h2>'+
+    '<div class="field"><label for="fValor">Valor</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(st.valor)+'"'+(first&&st.isNew?' autofocus':'')+'></div></div>'+
+    '<div class="err" id="fErr"></div>'+
+    '<div class="field"><label for="fDesc">Descrição</label><input class="inp" id="fDesc" value="'+esc(st.desc)+'" placeholder="Ex.: jantar, hotel, mercado"></div>'+
+    '<div class="field"><span class="fl">Quem pagou</span><div class="chips" role="radiogroup">'+ps.map(function(u){
+      return '<button type="button" class="chip" data-act="pick" data-g="pagou" data-v="'+esc(u)+'" aria-pressed="'+(st.pagou===u)+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div></div>'+
+    '<div class="field"><span class="fl">Como dividir</span><div class="seg">'+
+      '<button type="button" data-act="gmodo" data-m="igual" aria-pressed="'+(st.modo==="igual")+'">Partes iguais</button>'+
+      '<button type="button" data-act="gmodo" data-m="valor" aria-pressed="'+(st.modo==="valor")+'">Valores diferentes</button></div>';
+  if(st.modo==="igual") h+='<p class="sub" style="margin:0 0 8px">Toque para tirar ou incluir alguém.</p><div class="chips">'+ps.map(function(u){
+      return '<button type="button" class="chip" data-act="gpart" data-u="'+esc(u)+'" aria-pressed="'+(!!st.part[u])+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div>';
+  else h+=ps.map(function(u){
+      return '<div class="split-row"><span class="nm">'+esc(nomeDe(g,u))+'</span><input class="inp" inputmode="decimal" data-u="'+esc(u)+'" placeholder="0,00" value="'+esc(st.vals[u]||"")+'" aria-label="Parte de '+esc(nomeDe(g,u))+'"></div>'; }).join("");
+  h+='<p class="sub" id="dsPrev" style="margin:10px 0 0"></p></div>'+
+    '<div class="field"><span class="fl">Categoria</span><div class="chips" role="radiogroup">'+GCATS.map(function(c){
+      return '<button type="button" class="chip" data-act="pick" data-g="cat" data-v="'+esc(c.nome)+'" aria-pressed="'+(st.cat===c.nome)+'"><span class="dot" style="background:'+c.cor+'"></span>'+esc(c.nome)+'</button>'; }).join("")+'</div></div>'+
+    '<div class="field"><label for="fData">Data</label><input class="inp" type="date" id="fData" value="'+esc(st.data)+'"></div>'+
+    '<div class="actions">'+(st.isNew?'':'<button class="btn danger" data-act="delDespesa">Excluir</button>')+'<button class="btn" data-act="salvarDespesa">'+(st.isNew?"Salvar despesa":"Salvar alterações")+'</button></div>';
+  if(first) openSheet(h,st);
+  else { var sh=document.getElementById("sheet"), top=sh.scrollTop; sh.innerHTML='<div class="grab"></div>'+h; sh.scrollTop=top; }
+  dsPrev();
+}
+function dsPrev(){
+  var st=dsRead(), el=document.getElementById("dsPrev"); if(!el) return;
+  var g=C.grupos[st.gid]; if(!g) return;
+  var v=parseMoney(st.valor);
+  if(st.modo==="igual"){
+    var n=Object.keys(st.part).filter(function(u){ return st.part[u]; }).length;
+    el.textContent = !n ? "Escolha quem divide esta despesa." : (v>0 ? gm(v/n,g)+" para cada uma das "+n+(n===1?" pessoa":" pessoas") : "Dividido igualmente entre "+n+(n===1?" pessoa":" pessoas"));
+  } else {
+    var soma=0; Object.keys(st.vals).forEach(function(u){ var x=parseMoney(st.vals[u]); if(x>0) soma+=x; });
+    soma=Math.round(soma*100)/100;
+    var dif=Math.round(((v>0?v:0)-soma)*100)/100;
+    el.textContent = "Partes somam "+gm(soma,g)+(v>0 ? (dif>0.004?" · faltam "+gm(dif,g) : dif<-0.004?" · passou "+gm(-dif,g)+" do total" : " · confere com o total") : "");
+  }
+}
+function salvarDespesa(){
+  var st=dsRead(), g=C.grupos[st.gid]; if(!g) return closeSheet();
+  var v=parseMoney(st.valor);
+  if(!(v>0)) return showErr("Digite um valor maior que zero, por exemplo 120,00.","fValor");
+  var partes={};
+  if(st.modo==="igual"){
+    var us=pessoas(g,{pagou:st.pagou,partes:st.part}).filter(function(u){ return st.part[u]; });
+    if(!us.length) return showErr("Escolha pelo menos uma pessoa para dividir.");
+    var cents=Math.round(v*100), base=Math.floor(cents/us.length), resto=cents-base*us.length;
+    us.forEach(function(u,i){ partes[u]=(base+(i<resto?1:0))/100; });
+  } else {
+    var soma=0, ruim=null;
+    Object.keys(st.vals).forEach(function(u){
+      var raw=String(st.vals[u]||"").trim(); if(!raw) return;
+      var x=parseMoney(raw);
+      if(isNaN(x) || x<0){ ruim=u; return; }
+      if(x>0){ partes[u]=x; soma+=x; }
+    });
+    if(ruim) return showErr("Confira o valor de "+nomeDe(g,ruim)+".");
+    if(!Object.keys(partes).length) return showErr("Digite quanto cabe a cada pessoa.");
+    soma=Math.round(soma*100)/100;
+    if(Math.abs(soma-v)>0.004) return showErr("As partes somam "+gm(soma,g)+", mas a despesa é de "+gm(v,g)+". Ajuste para bater.");
+  }
+  var me=C.user.uid, id=st.id||uid();
+  var obj={tipo:"gasto", valor:v, desc:st.desc.trim(), pagou:st.pagou, partes:partes, modo:st.modo, cat:st.cat, data:st.data||hoje(),
+    criadoPor:st.criadoPor||me, criadoEm:st.criadoEm||Date.now(), editadoPor:me, editadoEm:Date.now()};
+  salvarNuvem(FB.setDoc(FB.doc(C.db,"grupos",g.id,"despesas",id),obj));
+  closeSheet(); toast(st.isNew?"Despesa salva":"Despesa atualizada");
+}
+function acertoSheet(g,d,sug){
+  var me=C.user.uid, isNew=!d; d=d||{};
+  var para = d.partes ? Object.keys(d.partes)[0] : (sug&&sug.para) || ((g.membros||[]).filter(function(u){ return u!==me; })[0]||"");
+  var st={type:"acerto", gid:g.id, id:d.id||null, isNew:isNew, de:d.pagou||(sug&&sug.de)||me, para:para, criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null};
+  var ps=pessoas(g,d.id?d:null), sy=MOEDAS[g.moeda]?MOEDAS[g.moeda].sym:"R$";
+  function chips(campo,sel){ return '<div class="chips" role="radiogroup">'+ps.map(function(u){
+    return '<button type="button" class="chip" data-act="pick" data-g="'+campo+'" data-v="'+esc(u)+'" aria-pressed="'+(sel===u)+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div>'; }
+  openSheet('<h2 id="sheetTitle">'+(isNew?"Registrar pagamento":"Editar pagamento")+'</h2>'+
+    '<p class="sub">Use quando alguém devolve dinheiro a outra pessoa do grupo, por Pix ou em dinheiro.</p>'+
+    '<div class="field"><label for="fValor">Valor</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(moneyInput(d.valor||(sug&&sug.v)))+'"'+(isNew&&!sug?' autofocus':'')+'></div></div>'+
+    '<div class="err" id="fErr"></div>'+
+    '<div class="field"><span class="fl">Quem pagou</span>'+chips("de",st.de)+'</div>'+
+    '<div class="field"><span class="fl">Para quem</span>'+chips("para",st.para)+'</div>'+
+    '<div class="field"><label for="fData">Data</label><input class="inp" type="date" id="fData" value="'+esc(d.data||hoje())+'"></div>'+
+    '<div class="actions">'+(isNew?'<button class="btn sec2" data-act="close">Cancelar</button>':'<button class="btn danger" data-act="delDespesa">Excluir</button>')+'<button class="btn" data-act="salvarAcerto">Salvar</button></div>', st);
+}
+function salvarAcerto(){
+  var st=sheetState, g=C.grupos[st.gid]; if(!g) return closeSheet();
+  var v=parseMoney(document.getElementById("fValor").value);
+  if(!(v>0)) return showErr("Digite um valor maior que zero.","fValor");
+  if(!st.para) return showErr("Escolha para quem foi o pagamento.");
+  if(st.de===st.para) return showErr("Quem pagou e quem recebeu precisam ser pessoas diferentes.");
+  var me=C.user.uid, partes={}; partes[st.para]=v;
+  var obj={tipo:"acerto", valor:v, desc:"", pagou:st.de, partes:partes, modo:"valor", cat:"", data:document.getElementById("fData").value||hoje(),
+    criadoPor:st.criadoPor||me, criadoEm:st.criadoEm||Date.now(), editadoPor:me, editadoEm:Date.now()};
+  salvarNuvem(FB.setDoc(FB.doc(C.db,"grupos",g.id,"despesas",st.id||uid()),obj));
+  closeSheet(); toast(st.isNew?"Pagamento registrado":"Pagamento atualizado");
+}
+function delDespesa(){
+  var st=sheetState, g=C.grupos[st.gid]; if(!g || !st.id) return;
+  var d=(C.despesas[g.id]||[]).filter(function(x){ return x.id===st.id; })[0];
+  var ref=FB.doc(C.db,"grupos",g.id,"despesas",st.id);
+  salvarNuvem(FB.deleteDoc(ref));
+  closeSheet();
+  toast(st.type==="acerto"?"Pagamento excluído":"Despesa excluída", d ? function(){ var c=Object.assign({},d); delete c.id; salvarNuvem(FB.setDoc(ref,c)); } : null);
+}
+function compartilhar(copiar){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  var link=linkConvite(g), texto='Entre no grupo "'+g.nome+'" para dividirmos as despesas:';
+  function copia(){
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(function(){ toast("Link copiado"); }, function(){ window.prompt("Copie o link:",link); });
+    else window.prompt("Copie o link:",link);
+  }
+  if(!copiar && navigator.share) navigator.share({title:g.nome, text:texto, url:link}).catch(function(e){ if(e && e.name!=="AbortError") copia(); });
+  else copia();
+}
+function novoLink(){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  if(!confirm("Gerar um novo link? O link antigo para de funcionar. Quem já está no grupo continua.")) return;
+  salvarNuvem(FB.updateDoc(grupoRef(g.id),{convite:token()}).then(function(){ toast("Novo link criado"); }));
+}
+function removerMembro(u){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  var s=saldos(g)[u]||0;
+  if(!confirm("Remover "+nomeDe(g,u)+" do grupo?"+(Math.abs(s)>0.004?"\n\nAtenção: "+nomeDe(g,u)+" ainda "+situacao(s,g).t+". As despesas continuam no grupo.":""))) return;
+  salvarNuvem(FB.updateDoc(grupoRef(g.id),{membros:FB.arrayRemove(u)}));
+}
+function sairGrupo(){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  var s=saldos(g)[C.user.uid]||0;
+  if(!confirm("Sair do grupo \""+g.nome+"\"?"+(Math.abs(s)>0.004?"\n\nVocê ainda "+situacao(s,g).t+". As despesas continuam no grupo para os outros.":"")+"\n\nPara voltar, você vai precisar de um novo convite.")) return;
+  var gid=g.id; ui.grupo=null; render();
+  salvarNuvem(FB.updateDoc(grupoRef(gid),{membros:FB.arrayRemove(C.user.uid)}).then(function(){ toast("Você saiu do grupo"); }));
+}
+function excluirGrupo(){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  if(!confirm("Excluir o grupo \""+g.nome+"\" e todas as "+(C.despesas[g.id]||[]).length+" despesas dele, para todas as pessoas? Não dá para desfazer.")) return;
+  var gid=g.id, ds=(C.despesas[gid]||[]).slice();
+  ui.grupo=null; render();
+  Promise.all(ds.map(function(d){ return FB.deleteDoc(FB.doc(C.db,"grupos",gid,"despesas",d.id)); }))
+    .then(function(){ return FB.deleteDoc(grupoRef(gid)); })
+    .then(function(){ toast("Grupo excluído"); })
+    .catch(function(e){ console.warn(e); toast("Não foi possível excluir o grupo ("+((e&&e.code)||"erro")+")."); });
+}
+
+/* ---------- link de convite ---------- */
+var CONV_KEY = LS_KEY+":convite";
+(function(){
+  var m=location.hash.match(/^#entrar=([A-Za-z0-9]+)\.([A-Za-z0-9]+)\.?(.*)$/);
+  if(!m) return;
+  var nome=""; try{ nome=decodeURIComponent(m[3]||""); }catch(e){}
+  try{ localStorage.setItem(CONV_KEY, JSON.stringify({gid:m[1], tk:m[2], nome:nome})); }catch(e){}
+  history.replaceState(null,"",location.pathname+location.search);
+  ui.tab="grupos";
+})();
+function lerConvite(){ try{ return JSON.parse(localStorage.getItem(CONV_KEY)); }catch(e){ return null; } }
+function limparConvite(){ try{ localStorage.removeItem(CONV_KEY); }catch(e){} }
+function tratarConvite(){
+  var c=lerConvite(); if(!c || !NUVEM_OK) return;
+  if(!C.user){
+    if(C.estado==="pronto" && !sheetState) contaSheet({motivo:'Entre ou crie uma conta para participar do grupo "'+(c.nome||"")+'".'});
+    return;
+  }
+  if(!C.gruposProntos) return;
+  if(C.grupos[c.gid]){
+    limparConvite(); ui.tab="grupos"; ui.grupo=c.gid; ui.gtab="despesas";
+    if(sheetState && sheetState.type==="convite") closeSheet();
+    render(); return;
+  }
+  if(sheetState) return;
+  openSheet('<h2 id="sheetTitle">Entrar no grupo</h2>'+
+    '<p class="sub">Você foi convidado para o grupo <b>'+esc(c.nome||"sem nome")+'</b>. Ao entrar, as pessoas do grupo veem seu nome e seu e-mail, e vocês passam a dividir as despesas lançadas ali.</p>'+
+    '<div class="err" id="fErr"></div><div class="actions"><button class="btn sec2" data-act="recusarConvite">Agora não</button><button class="btn" data-act="aceitarConvite">Entrar no grupo</button></div>',{type:"convite"});
+}
+function esperarGrupo(gid){
+  C.esperando=gid;
+  setTimeout(function(){ if(C.esperando===gid){ C.esperando=null; if(ui.tab==="grupos") render(); } },15000);
+}
+function aceitarConvite(){
+  var c=lerConvite(); if(!c) return closeSheet();
+  var me=C.user.uid, up={membros:FB.arrayUnion(me), chaveEntrada:c.tk};
+  up["perfis."+me]={nome:meuNome(), email:C.user.email||""};
+  ocupado(true); showErr("");
+  FB.updateDoc(grupoRef(c.gid),up).then(function(){
+    limparConvite(); ui.tab="grupos"; ui.grupo=c.gid; ui.gtab="despesas"; esperarGrupo(c.gid);
+    closeSheet(); render(); toast('Você entrou no grupo "'+(c.nome||"")+'"');
+  }).catch(function(e){
+    console.warn(e); ocupado(false);
+    var b=document.querySelector('#sheet [data-act="recusarConvite"]'); if(b) b.disabled=false;
+    showErr(e && e.code==="unavailable" ? "Sem internet. Conecte-se e tente de novo." : "Este link não funciona mais. Peça um novo link a quem te convidou.");
+  });
+}
+
 /* ---------- eventos ---------- */
 document.addEventListener("click",function(ev){
   var t=ev.target.closest("[data-act]"); if(!t) return;
@@ -833,15 +1568,59 @@ document.addEventListener("click",function(ev){
     case "atAdd": var rw=atRead(); rw.push({orig:null,v:""}); atalhosSheet(rw); var ins=document.querySelectorAll("#sheet .atrow input"); ins[ins.length-1].focus(); break;
     case "atDel": var rd=atRead(); rd.splice(+t.dataset.i,1); atalhosSheet(rd); break;
     case "atSave": atSave(); break;
+    /* conta */
+    case "conta": contaSheet(); break;
+    case "modoConta": var dc=lerConta(); contaSheet({modo:t.dataset.m, motivo:sheetState&&sheetState.motivo, email:dc.email, nome:dc.nome}); break;
+    case "entrar": entrar(); break;
+    case "criarConta": criarConta(); break;
+    case "google": entrarGoogle(); break;
+    case "esqueci": esqueci(); break;
+    case "salvarNome": salvarNome(); break;
+    case "sairConta": sairSheet(); break;
+    case "sair": sair(t.dataset.apagar==="1"); break;
+    /* grupos */
+    case "novoGrupo": grupoSheet(null); break;
+    case "editarGrupo": grupoSheet(C.grupos[ui.grupo]); break;
+    case "salvarGrupo": salvarGrupo(); break;
+    case "abrirGrupo": ui.grupo=t.dataset.id; ui.gtab="despesas"; render(); window.scrollTo({top:0}); break;
+    case "voltarGrupos": ui.grupo=null; render(); window.scrollTo({top:0}); break;
+    case "gtab": ui.gtab=t.dataset.t; render(); break;
+    case "novaDespesa": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null); break;
+    case "editDespesa":
+      var gg=C.grupos[ui.grupo], dd=gg && (C.despesas[gg.id]||[]).filter(function(x){ return x.id===t.dataset.id; })[0];
+      if(dd) (dd.tipo==="acerto" ? acertoSheet(gg,dd) : despesaSheet(gg,dd)); break;
+    case "gmodo": var sd=dsRead(); sd.modo=t.dataset.m; dsDraw(sd,false); break;
+    case "gpart":
+      var sp=dsRead(); sp.part[t.dataset.u]=!sp.part[t.dataset.u];
+      t.setAttribute("aria-pressed",String(!!sp.part[t.dataset.u])); dsPrev(); break;
+    case "salvarDespesa": salvarDespesa(); break;
+    case "delDespesa": delDespesa(); break;
+    case "novoAcerto": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,null); break;
+    case "acertoSug": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,{de:t.dataset.de,para:t.dataset.para,v:+t.dataset.v}); break;
+    case "salvarAcerto": salvarAcerto(); break;
+    case "compartilhar": compartilhar(false); break;
+    case "copiarLink": compartilhar(true); break;
+    case "novoLink": novoLink(); break;
+    case "removerMembro": removerMembro(t.dataset.u); break;
+    case "sairGrupo": sairGrupo(); break;
+    case "excluirGrupo": excluirGrupo(); break;
+    case "aceitarConvite": aceitarConvite(); break;
+    case "recusarConvite": limparConvite(); closeSheet(); break;
   }
 });
 document.addEventListener("keydown",function(ev){
   if(!sheetState) return;
   if(ev.key==="Escape") closeSheet();
-  if(ev.key==="Enter" && ev.target.tagName==="INPUT"){ ev.preventDefault(); sheetState.type==="gasto"?saveGasto():sheetState.type==="entrada"?saveEntrada():sheetState.type==="lista"?lsSave():atSave(); }
+  if(ev.key==="Enter" && ev.target.tagName==="INPUT"){
+    ev.preventDefault();
+    var acoes={gasto:saveGasto, entrada:saveEntrada, lista:lsSave, atalhos:atSave, despesa:salvarDespesa, acerto:salvarAcerto, grupo:salvarGrupo, minhaConta:salvarNome,
+      conta:function(){ sheetState.modo==="criar"?criarConta():entrar(); }};
+    if(acoes[sheetState.type]) acoes[sheetState.type]();
+  }
 });
 
 document.addEventListener("input",function(ev){
+  if(sheetState && sheetState.type==="despesa" && ev.target.closest("#sheet")) dsPrev();
   if(sheetState && sheetState.type==="lista" && ev.target.matches("#sheet .lrow input")){
     var o=document.querySelector('#lsPadrao option[value="'+ev.target.dataset.i+'"]'); if(o) o.textContent=ev.target.value||"(sem nome)";
   }
@@ -855,6 +1634,7 @@ window.addEventListener("storage",function(ev){
 });
 
 render();
+iniciarNuvem();
 if("serviceWorker" in navigator && location.protocol!=="file:"){
   window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
 }

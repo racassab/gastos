@@ -1,0 +1,60 @@
+rules_version = '2';
+// Regras de segurança do banco de dados do app de gastos.
+// Cole este texto inteiro em Firebase > Firestore Database > Regras e toque em Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function logado() { return request.auth != null; }
+    function eu() { return request.auth.uid; }
+
+    // Controle pessoal: só o dono da conta lê e grava.
+    match /users/{uid}/{resto=**} {
+      allow read, write: if logado() && eu() == uid;
+    }
+
+    match /grupos/{gid} {
+      function membro() { return logado() && eu() in resource.data.membros; }
+      function mudou() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function soMeuPerfil() {
+        return request.resource.data.perfis.diff(resource.data.perfis).affectedKeys().hasOnly([eu()]);
+      }
+
+      allow read: if membro();
+
+      allow create: if logado()
+        && request.resource.data.dono == eu()
+        && request.resource.data.membros == [eu()]
+        && request.resource.data.convite is string
+        && request.resource.data.convite.size() >= 16;
+
+      allow delete: if logado() && resource.data.dono == eu();
+
+      allow update: if
+        // qualquer membro: muda nome, tipo, moeda do grupo e o próprio nome
+        (membro() && mudou().hasOnly(['nome', 'tipo', 'moeda', 'perfis']) && soMeuPerfil())
+        // quem criou o grupo: também troca o link e remove pessoas (não pode passar o grupo adiante)
+        || (membro() && resource.data.dono == eu()
+            && mudou().hasOnly(['nome', 'tipo', 'moeda', 'perfis', 'convite', 'membros'])
+            && eu() in request.resource.data.membros)
+        // membro sai do grupo
+        || (membro() && mudou().hasOnly(['membros'])
+            && request.resource.data.membros == resource.data.membros.removeAll([eu()]))
+        // entrar pelo link de convite: precisa da chave certa e só se acrescenta a si mesmo
+        || (logado() && !(eu() in resource.data.membros)
+            && mudou().hasOnly(['membros', 'perfis', 'chaveEntrada'])
+            && request.resource.data.chaveEntrada == resource.data.convite
+            && request.resource.data.membros == resource.data.membros.concat([eu()])
+            && soMeuPerfil());
+
+      match /despesas/{did} {
+        function membroDoGrupo() {
+          return logado() && eu() in get(/databases/$(database)/documents/grupos/$(gid)).data.membros;
+        }
+        allow read, delete: if membroDoGrupo();
+        allow create, update: if membroDoGrupo()
+          && request.resource.data.valor is number
+          && request.resource.data.valor > 0
+          && request.resource.data.partes is map;
+      }
+    }
+  }
+}

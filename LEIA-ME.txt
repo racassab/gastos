@@ -1,13 +1,59 @@
-Controle de gastos — app instalável (PWA)
+Controle de gastos — app instalável (PWA) com contas e grupos
 
-Conteúdo: index.html (o app), manifest.webmanifest (nome e ícone),
-sw.js (faz o app abrir sem internet), fonts/ e icons/.
+ARQUIVOS
+  index.html            o app
+  firebase-config.js    os dados do seu projeto Firebase (você preenche, passo 2)
+  firebase.js           a biblioteca de login e banco de dados do Google (não mexer)
+  firestore.rules       as regras de segurança (você cola no Firebase, passo 4)
+  sw.js                 faz o app abrir sem internet
+  manifest.webmanifest, fonts/, icons/
 
-Para funcionar como app, estes arquivos precisam estar num endereço https
-(por exemplo, GitHub Pages). Abrir o index.html direto do celular não instala.
+Sem o passo a passo abaixo, o app funciona como antes: dados só no aparelho.
+Depois dele, aparece o botão "Entrar" no topo e a aba Grupos passa a funcionar.
 
-Os dados ficam guardados no próprio celular. Use "Fazer backup" na aba Ano
-de tempos em tempos e guarde o arquivo no Drive ou no e-mail.
+-----------------------------------------------------------------
+ATIVAR AS CONTAS (uma vez só, uns 15 minutos, gratuito)
+-----------------------------------------------------------------
+1. Criar o projeto
+   - Abra https://console.firebase.google.com com sua conta Google.
+   - "Criar um projeto" (ou "Adicionar projeto"). Nome: gastos. Pode desligar o Google Analytics.
 
-Atualizando o app: ao trocar o index.html, mude a linha
-const VERSION = "gastos-v1" no sw.js (por exemplo para "gastos-v2").
+2. Registrar o app e copiar a configuração
+   - Na página do projeto, toque no ícone </> (Web). Apelido: gastos. NÃO marque Firebase Hosting.
+   - Vai aparecer um bloco "const firebaseConfig = { apiKey: ..., authDomain: ..., ... }".
+   - Copie cada valor para o arquivo firebase-config.js (entre as aspas) e salve.
+     Esses valores não são senha; podem ficar públicos no GitHub.
+
+3. Ligar o login
+   - Menu Criação > Authentication > Vamos começar.
+   - Aba "Método de login": ative "E-mail/senha" e ative "Google" (escolha seu e-mail de suporte).
+   - Aba "Configurações" > "Domínios autorizados" > Adicionar domínio: racassab.github.io
+
+4. Criar o banco de dados
+   - Menu Criação > Firestore Database > Criar banco de dados.
+   - Local: southamerica-east1 (São Paulo). Modo: produção.
+   - Aba "Regras": apague o que estiver lá, cole todo o conteúdo do arquivo firestore.rules e toque em Publicar.
+
+5. Subir os arquivos no GitHub e testar
+   - Envie todos os arquivos desta pasta para a raiz do repositório (Add file > Upload files).
+   - Abra o app, toque em "Entrar" no topo e crie sua conta.
+   - Se o celular mostrar a versão antiga, feche e abra o app duas vezes.
+
+-----------------------------------------------------------------
+COMO FUNCIONA
+-----------------------------------------------------------------
+- Controle pessoal: continua funcionando sem internet e sem conta. Com conta, cada mês é enviado
+  para a nuvem e aparece em qualquer celular ou computador em que você entrar. Se dois aparelhos
+  mexerem no mesmo mês ao mesmo tempo, os lançamentos são juntados, sem perder nenhum.
+  O indicador no topo mostra "Sincronizado", "Sincronizando…" ou "Sem internet · N a enviar".
+- Grupos (aba Grupos): crie um grupo (viagem, casal/casa, projeto), mande o link de convite pela aba
+  Pessoas. Cada despesa tem quem pagou e como dividir (partes iguais ou valores diferentes).
+  A aba Saldos mostra quem deve quanto a quem e sugere o menor número de transferências.
+  "Registrar" anota o pagamento quando alguém acerta.
+- Só quem está no grupo vê as despesas dele. Cada pessoa só vê o próprio controle pessoal.
+- O plano gratuito do Firebase (Spark) aguenta com folga o uso de você e dos amigos.
+
+ATUALIZANDO O APP
+Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v6" no sw.js
+(por exemplo para "gastos-v7"), para os celulares baixarem a atualização.
+O firebase-config.js é sempre buscado na internet primeiro, então mudar só ele não exige isso.
