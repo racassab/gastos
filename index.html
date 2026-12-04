@@ -1409,7 +1409,7 @@ function viewDespesas(g){
   var ds=despesasOrdenadas(g), me=C.user.uid;
   if(!ds.length) return '<div class="empty"><p>Nenhum lançamento ainda.'+((g.membros||[]).length<2?' Convide as pessoas do grupo e comece a lançar.':'')+'</p><div class="stack">'+
     '<button class="btn" data-act="novaDespesa">Lançar despesa</button><button class="btn sec2" data-act="novaEntradaG">Lançar entrada</button>'+
-    '<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button></div></div>';
+    '<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button><button class="btn sec2" data-act="swImport">Importar do Splitwise</button></div></div>';
   var grupos=[], last=null;
   ds.forEach(function(d){ var k=d.data||""; if(k!==last){ grupos.push({d:k,items:[]}); last=k; } grupos[grupos.length-1].items.push(d); });
   return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button><button class="chip" data-act="gcatEdit">Editar categorias</button></div>'+
@@ -1475,6 +1475,7 @@ function viewPessoas(g,b){
     ? 'Novas despesas já vêm divididas assim: '+Object.keys(pad).map(function(u){ return esc(nomeDe(g,u))+' '+fmtPct(pad[u])+'%'; }).join(', ')+'.'
     : 'Novas despesas vêm divididas em partes iguais. Para mudar, lance uma despesa com Porcentagem e marque "Usar estas porcentagens como padrão do grupo".')+'</p>'+
     (pad?'<div class="tools"><button class="btn sec2" data-act="padraoIgual">Voltar para partes iguais</button></div>':'')+'</div>';
+  h+='<div class="sec"><h3>Importar do Splitwise</h3><p class="sub">Traga as despesas e os pagamentos de um grupo do Splitwise, com os mesmos saldos.</p><div class="tools"><button class="btn sec2" data-act="swImport">Importar arquivo do Splitwise</button></div></div>';
   h+='<div class="sec"><h3>Categorias de despesa</h3><p class="sub">'+gcats(g).map(function(c){ return esc(c.nome); }).join(", ")+'.</p><div class="tools"><button class="btn sec2" data-act="gcatEdit">Editar categorias</button></div></div>';
   h+='<div class="sec"><h3>Grupo</h3><div class="tools"><button class="btn sec2" data-act="editarGrupo">Editar nome, tipo e moeda</button>'+
     (dono?'<button class="btn danger" data-act="excluirGrupo">Excluir grupo</button>':'<button class="btn danger" data-act="sairGrupo">Sair do grupo</button>')+'</div></div>';
@@ -1571,6 +1572,160 @@ function gcSave(){
   if(st.voltar){ var v2=st.voltar; if(v2.cat in mapa) v2.cat=mapa[v2.cat]; sheetState=null; dsDraw(v2,true); }
   else closeSheet();
   render(); toast(mover.length ? "Categorias salvas e "+mover.length+(mover.length===1?" despesa atualizada":" despesas atualizadas") : "Categorias salvas");
+}
+/* ---------- importar do Splitwise ----------
+   O "Export as spreadsheet" do Splitwise traz: Date, Description, Category, Cost, Currency e uma coluna por pessoa
+   com (quanto pagou − quanto devia). Quando só uma pessoa tem valor positivo, ela pagou tudo e as partes dos outros
+   são os negativos; a parte dela é custo − positivo. Com vários positivos, os positivos viram "pago por" e os
+   negativos viram as partes, o que mantém exatamente os mesmos saldos. */
+function swCSV(txt){
+  txt=txt.replace(/^﻿/,"");
+  var prim=txt.split(/\r?\n/)[0]||"", sep=(prim.split(";").length>prim.split(",").length)?";":",";
+  var rows=[], row=[], cel="", q=false;
+  for(var i=0;i<txt.length;i++){
+    var ch=txt[i];
+    if(q){ if(ch==='"'){ if(txt[i+1]==='"'){ cel+='"'; i++; } else q=false; } else cel+=ch; }
+    else if(ch==='"') q=true;
+    else if(ch===sep){ row.push(cel); cel=""; }
+    else if(ch==="\n" || ch==="\r"){ if(ch==="\r" && txt[i+1]==="\n") i++; row.push(cel); rows.push(row); row=[]; cel=""; }
+    else cel+=ch;
+  }
+  if(cel!=="" || row.length){ row.push(cel); rows.push(row); }
+  return rows.filter(function(r){ return r.some(function(c){ return String(c).trim(); }); });
+}
+function swNum(s){
+  s=String(s||"").trim().replace(/[^\d,.\-]/g,""); if(!s) return 0;
+  var c=s.lastIndexOf(","), p=s.lastIndexOf(".");
+  if(c>p) s=s.replace(/\./g,"").replace(",","."); else s=s.replace(/,/g,"");
+  var n=Number(s); return isFinite(n)?Math.round(n*100):NaN;   // centavos
+}
+function swData(s){
+  s=String(s||"").trim(); var m;
+  if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1]+"-"+pad2(+m[2])+"-"+pad2(+m[3]);
+  if((m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) return m[3]+"-"+pad2(+m[2])+"-"+pad2(+m[1]);
+  return "";
+}
+function swCat(g,cat){
+  var c=String(cat||"").toLowerCase(), nomes=gcats(g).map(function(x){ return x.nome; });
+  var regras=[[/grocer|mercado|supermerc/,"Mercado"],[/dining|food|restaur|aliment|bar|caf|comida/,"Alimentação"],[/hotel|lodg|hosped|airbnb/,"Hospedagem"],
+    [/transport|taxi|uber|gas|fuel|parking|bus|train|car|plane|flight|bike|combust|ônibus|onibus|avião|aviao/,"Transporte"],
+    [/entertain|game|movie|music|sport|liquor|lazer|passeio|show/,"Passeios"],[/rent|utilit|electric|water|heat|tv|phone|internet|household|clean|furniture|mainten|aluguel|luz|água|agua|casa/,"Contas da casa"],
+    [/cloth|gift|shop|electron|roupa|presente|compra/,"Compras"]];
+  for(var i=0;i<regras.length;i++) if(regras[i][0].test(c) && nomes.indexOf(regras[i][1])>=0) return regras[i][1];
+  return gcatPadrao(g);
+}
+function swHash(s){ var h=5381; for(var i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))|0; return (h>>>0).toString(36); }
+function swLer(g,txt){
+  var rows=swCSV(txt);
+  if(rows.length<2 || rows[0].length<6) return {erro:"Esse arquivo não parece uma exportação do Splitwise (faltam as colunas de data, descrição, valor e pessoas)."};
+  var cab=rows[0].map(function(c){ return String(c).trim(); }), nomes=cab.slice(5);
+  var itens=[], total=null, ignorados=0, moedas={}, vistos={};
+  rows.slice(1).forEach(function(r,idx){
+    var desc=String(r[1]||"").trim();
+    if(/^(total balance|saldo total|total)$/i.test(desc) || (!String(r[0]||"").trim() && /total/i.test(desc))){
+      total={}; nomes.forEach(function(n,j){ total[n]=swNum(r[5+j]); }); return;
+    }
+    var data=swData(r[0]); if(!data){ ignorados++; return; }
+    var custo=swNum(r[3]), liq={}, soma=0;
+    nomes.forEach(function(n,j){ var v=swNum(r[5+j]); if(isNaN(v)) v=0; if(v){ liq[n]=(liq[n]||0)+v; soma+=v; } });
+    var pos=Object.keys(liq).filter(function(n){ return liq[n]>0; }), neg=Object.keys(liq).filter(function(n){ return liq[n]<0; });
+    if(!pos.length || !neg.length || Math.abs(soma)>nomes.length){ ignorados++; return; }   // sem efeito no saldo ou linha estranha
+    if(r[4]) moedas[String(r[4]).trim()]=1;
+    var cat=String(r[2]||"").trim(), pagamento=/^payment$|^pagamento$/i.test(cat), it;
+    if(pagamento && pos.length===1 && neg.length===1){
+      it={tipo:"acerto", valor:liq[pos[0]], pagos:{}, partes:{}, desc:"", cat:""};
+      it.pagos[pos[0]]=liq[pos[0]]; it.partes[neg[0]]=-liq[neg[0]];
+    } else if(pos.length===1 && custo>=liq[pos[0]]){
+      var p=pos[0]; it={tipo:"gasto", valor:custo, pagos:{}, partes:{}, desc:desc, cat:swCat(g,cat)};
+      it.pagos[p]=custo; if(custo-liq[p]>0) it.partes[p]=custo-liq[p];
+      neg.forEach(function(n){ it.partes[n]=-liq[n]; });
+    } else {
+      var S=pos.reduce(function(a,n){ return a+liq[n]; },0);
+      it={tipo:"gasto", valor:S, pagos:{}, partes:{}, desc:desc, cat:swCat(g,cat)};
+      pos.forEach(function(n){ it.pagos[n]=liq[n]; }); neg.forEach(function(n){ it.partes[n]=-liq[n]; });
+    }
+    it.data=data;
+    var base="sw|"+data+"|"+desc+"|"+custo+"|"+nomes.map(function(n){ return liq[n]||0; }).join(",");
+    var id="sw"+swHash(base); vistos[id]=(vistos[id]||0)+1; if(vistos[id]>1) id+="_"+vistos[id];
+    it.id=id; itens.push(it);
+  });
+  if(!itens.length) return {erro:"Não encontrei despesas nesse arquivo."};
+  return {nomes:nomes, itens:itens, total:total, ignorados:ignorados, moedas:Object.keys(moedas)};
+}
+function swAuto(g,nome){
+  var n=String(nome).toLowerCase().trim(), prim=n.split(/\s+/)[0], achou=null;
+  (g.membros||[]).forEach(function(u){
+    var p=(g.perfis||{})[u]||{}, nm=String(p.nome||"").toLowerCase(), em=String(p.email||"").toLowerCase().split("@")[0];
+    if(achou) return;
+    if(nm===n || (prim && (nm.split(/\s+/)[0]===prim || em.indexOf(prim)===0))) achou=u;
+  });
+  return achou||"";
+}
+function swSheet(){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  openSheet('<h2 id="sheetTitle">Importar do Splitwise</h2>'+
+    '<p class="sub">Traz as despesas e os pagamentos de um grupo do Splitwise para este grupo, com os mesmos saldos.</p>'+
+    '<div class="note-box"><b>1.</b> No site splitwise.com (pelo computador ou pelo navegador do celular), abra o grupo, clique na engrenagem de configurações e escolha <b>Export as spreadsheet</b>.<br>'+
+    '<b>2.</b> Antes de importar, convide para este grupo todas as pessoas que aparecem no Splitwise. Cada uma precisa entrar pelo link.<br>'+
+    '<b>3.</b> Escolha aqui o arquivo .csv baixado.</div>'+
+    '<input type="file" id="swFile" accept=".csv,text/csv,text/plain" hidden>'+
+    '<div class="err" id="fErr"></div>'+
+    '<div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="swEscolher">Escolher arquivo</button></div>',
+    {type:"swimp", gid:g.id});
+}
+function swArquivo(file){
+  var g=C.grupos[sheetState.gid]; if(!g) return;
+  var rd=new FileReader();
+  rd.onload=function(){
+    var r=swLer(g,String(rd.result||""));
+    if(r.erro) return showErr(r.erro);
+    var mapa={}; r.nomes.forEach(function(n){ mapa[n]=swAuto(g,n); });
+    sheetState=Object.assign({}, sheetState, {dados:r, mapa:mapa});
+    swPrevia();
+  };
+  rd.onerror=function(){ showErr("Não consegui ler o arquivo."); };
+  rd.readAsText(file);
+}
+function swUsados(r){ var u={}; r.itens.forEach(function(it){ Object.keys(it.pagos).concat(Object.keys(it.partes)).forEach(function(n){ u[n]=1; }); }); return r.nomes.filter(function(n){ return u[n]; }); }
+function swPrevia(){
+  var st=sheetState, g=C.grupos[st.gid], r=st.dados; if(!g) return closeSheet();
+  var usados=swUsados(r), nGasto=r.itens.filter(function(i){ return i.tipo!=="acerto"; }).length, nPag=r.itens.length-nGasto;
+  var datas=r.itens.map(function(i){ return i.data; }).sort();
+  var saldo={}; r.itens.forEach(function(it){
+    Object.keys(it.pagos).forEach(function(n){ saldo[n]=(saldo[n]||0)+it.pagos[n]; });
+    Object.keys(it.partes).forEach(function(n){ saldo[n]=(saldo[n]||0)-it.partes[n]; });
+  });
+  var confere = r.total ? usados.every(function(n){ return Math.abs((saldo[n]||0)-(r.total[n]||0))<=1; }) : null;
+  var h='<h2 id="sheetTitle">Importar do Splitwise</h2>'+
+    '<p class="sub">Encontrei <b>'+nGasto+'</b> despesa'+(nGasto===1?'':'s')+(nPag?' e <b>'+nPag+'</b> pagamento'+(nPag===1?'':'s')+' entre pessoas':'')+
+    ', de '+dayLabel(datas[0]).toLowerCase()+' a '+dayLabel(datas[datas.length-1]).toLowerCase()+'.'+
+    (r.ignorados?' '+r.ignorados+' linha'+(r.ignorados===1?' não mexe':'s não mexem')+' no saldo e '+(r.ignorados===1?'ficou':'ficaram')+' de fora.':'')+'</p>'+
+    (r.moedas.length && r.moedas.some(function(m){ return m!==g.moeda && !(m==="BRL"&&!g.moeda); }) ? '<div class="note-box" style="color:var(--neg)">O arquivo está em '+esc(r.moedas.join(", "))+' e o grupo usa '+esc(g.moeda||"BRL")+'. Os valores entram sem conversão.</div>' : '')+
+    '<div class="field"><span class="fl">Quem é quem neste grupo</span>'+usados.map(function(n){
+      return '<div class="split-row"><span class="nm">'+esc(n)+' <span style="color:var(--muted);font-size:.85rem">('+(saldo[n]>0?'recebe ':saldo[n]<0?'deve ':'')+(saldo[n]?gm(Math.abs(saldo[n])/100,g):'em dia')+')</span></span>'+
+        '<select class="inp" data-swn="'+esc(n)+'" style="width:150px"><option value="">Escolha…</option>'+(g.membros||[]).map(function(u){
+          return '<option value="'+esc(u)+'"'+(st.mapa[n]===u?' selected':'')+'>'+esc(nomeDe(g,u))+'</option>'; }).join("")+'</select></div>';
+    }).join("")+'<p class="sub" style="margin:6px 0 0">Falta alguém na lista? Convide a pessoa para o grupo, espere ela entrar e importe de novo.</p></div>'+
+    (confere===true ? '<p class="sub" style="color:var(--pos)">Os saldos batem com o total do Splitwise.</p>' : confere===false ? '<p class="sub" style="color:var(--neg)">Atenção: os saldos não batem exatamente com o total do arquivo.</p>' : '')+
+    '<p class="sub">Se você importar o mesmo arquivo de novo, as despesas são atualizadas, não duplicadas.</p>'+
+    '<div class="err" id="fErr"></div><div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="swImportar">Importar '+r.itens.length+'</button></div>';
+  var sh=document.getElementById("sheet"); sh.innerHTML='<div class="grab"></div>'+h; sh.scrollTop=0;
+}
+function swImportar(){
+  var st=sheetState, g=C.grupos[st.gid], r=st.dados; if(!g) return closeSheet();
+  document.querySelectorAll("#sheet select[data-swn]").forEach(function(s){ st.mapa[s.dataset.swn]=s.value; });
+  var faltam=swUsados(r).filter(function(n){ return !st.mapa[n]; });
+  if(faltam.length) return showErr("Escolha quem é "+faltam.join(", ")+" neste grupo.");
+  var me=C.user.uid, agora=Date.now(), n=0;
+  function conv(m){ var o={}; Object.keys(m).forEach(function(k){ var u=st.mapa[k]; o[u]=Math.round(((o[u]||0)*100+m[k]))/100; }); return o; }
+  r.itens.forEach(function(it,i){
+    var pagos=conv(it.pagos), partes=conv(it.partes);
+    var doc={tipo:it.tipo, valor:it.valor/100, desc:it.desc, pagou:maiorDe(pagos), pagos:pagos, partes:partes, modo:"valor", cat:it.cat, data:it.data,
+      origem:"splitwise", criadoPor:me, criadoEm:agora+i, editadoPor:me, editadoEm:agora};
+    salvarNuvem(FB.setDoc(FB.doc(C.db,"grupos",g.id,"despesas",it.id),doc)); n++;
+  });
+  closeSheet(); ui.gtab="despesas"; render();
+  toast(n+(n===1?" lançamento importado":" lançamentos importados")+" do Splitwise");
 }
 /* ---------- lançamento de grupo: despesa ou entrada ---------- */
 function despesaSheet(g,d,tipo){
@@ -1973,6 +2128,9 @@ document.addEventListener("click",function(ev){
       var gi=document.querySelectorAll("#sheet .lrow input[data-gi]"); gi[gi.length-1].focus(); break;
     case "gcDel": var g4=gcRead(), di4=+t.dataset.i; g4.rows.splice(di4,1); if(g4.pIdx===di4) g4.pIdx=0; else if(g4.pIdx>di4) g4.pIdx--; gcatSheet(g4.rows,null); break;
     case "gcSave": gcSave(); break;
+    case "swImport": swSheet(); break;
+    case "swEscolher": document.getElementById("swFile").click(); break;
+    case "swImportar": swImportar(); break;
     case "gcCancel": gcVoltar(sheetState); break;
     case "novaEntradaG": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null,"entrada"); break;
     case "dsTipo": var stt=dsRead(); stt.tipo=t.dataset.t; dsDraw(stt,false); break;
@@ -2040,6 +2198,7 @@ document.addEventListener("change",function(ev){
   if(ev.target.id==="fData" && sheetState && sheetState.parcOn) parcPrev(sheetState.gid&&C.grupos[sheetState.gid]?C.grupos[sheetState.gid].moeda:null);
   if(ev.target.id==="lsPadrao" && sheetState) sheetState.pIdx=+ev.target.value;
   if(ev.target.id==="gcPadrao" && sheetState) sheetState.pIdx=+ev.target.value;
+  if(ev.target.id==="swFile" && ev.target.files[0] && sheetState && sheetState.type==="swimp"){ swArquivo(ev.target.files[0]); ev.target.value=""; }
   if(ev.target.id==="restoreInput" && ev.target.files[0]){ restore(ev.target.files[0]); ev.target.value=""; }
 });
 window.addEventListener("storage",function(ev){
