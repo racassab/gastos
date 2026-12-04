@@ -4,10 +4,10 @@
 // Esses valores não são senha: o Firebase foi feito para eles ficarem no site.
 // Quem protege os dados são as regras do arquivo firestore.rules.
 window.GASTOS_FIREBASE = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyBVpeMw-hlc028AWaFQINO9DxlE7X5_2MA",
+  authDomain: "gastos-bde8c.firebaseapp.com",
+  projectId: "gastos-bde8c",
+  storageBucket: "gastos-bde8c.firebasestorage.app",
+  messagingSenderId: "244659459460",
+  appId: "1:244659459460:web:4078b6c59aced08a4bb9d1"
 };

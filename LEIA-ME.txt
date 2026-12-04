@@ -54,6 +54,6 @@ COMO FUNCIONA
 - O plano gratuito do Firebase (Spark) aguenta com folga o uso de você e dos amigos.
 
 ATUALIZANDO O APP
-Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v6" no sw.js
-(por exemplo para "gastos-v7"), para os celulares baixarem a atualização.
+Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v7" no sw.js
+(por exemplo para "gastos-v8"), para os celulares baixarem a atualização.
 O firebase-config.js é sempre buscado na internet primeiro, então mudar só ele não exige isso.
