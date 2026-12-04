@@ -1072,7 +1072,7 @@ window.addEventListener("offline",statusNuvem);
 /* ---------- inicialização e login ---------- */
 function carregarFB(){
   if(window.FB) return Promise.resolve();
-  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src="firebase.js"; sc.onload=ok; sc.onerror=falha; document.head.appendChild(sc); });
+  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src="firebase.js?v=2"; sc.onload=ok; sc.onerror=falha; document.head.appendChild(sc); });
 }
 function iniciarNuvem(){
   if(!NUVEM_OK){ statusNuvem(); return; }
