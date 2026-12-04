@@ -1101,7 +1101,7 @@ function mudouUsuario(u){
   pararTudo();
   C.user=u||null; C.estado="pronto";
   if(u){
-    iniciarSync(u.uid); ouvirGrupos(u.uid);
+    iniciarSync(u.uid); ouvirGrupos(u.uid); ouvirPerfil(u.uid);
     if(sheetState && sheetState.type==="conta") closeSheet();
   } else ui.grupo=null;
   render();
@@ -1212,6 +1212,8 @@ function minhaContaSheet(){
     '<div class="note-box"><b>'+esc(meuNome())+'</b><br>'+esc(u.email||"")+'</div>'+
     '<p class="sub">Seus gastos, entradas e listas aparecem em todo celular ou computador em que você entrar com esta conta. '+esc(est)+'</p>'+
     '<div class="field"><label for="cNome">Seu nome nos grupos</label><div class="lrow" style="margin:0"><input class="inp" id="cNome" value="'+esc(meuNome())+'" autocomplete="name"><button class="btn sec2" data-act="salvarNome">Salvar</button></div></div>'+
+    '<div class="field"><label for="cPix">Sua chave Pix</label><div class="lrow" style="margin:0"><input class="inp" id="cPix" value="'+esc((C.perfil&&C.perfil.pix)||"")+'" placeholder="CPF, celular, e-mail ou chave aleatória" autocomplete="off"><button class="btn sec2" data-act="salvarPix">Salvar</button></div>'+
+    '<p class="sub" style="margin:6px 0 0">Aparece só para as pessoas dos seus grupos, com um botão para copiar, para quem te deve pagar mais fácil.'+((C.perfil&&C.perfil.pix)?' Para remover, apague e salve.':'')+'</p></div>'+
     '<div class="err" id="fErr"></div>'+
     '<div class="actions"><button class="btn sec2" data-act="close">Fechar</button><button class="btn danger" data-act="sairConta">Sair da conta</button></div>',
     {type:"minhaConta"});
@@ -1224,11 +1226,60 @@ function salvarNome(){
   FB.updateProfile(u,{displayName:n}).then(function(){
     C.user=C.auth.currentUser;
     Object.keys(C.grupos).forEach(function(g){
-      var up={}; up["perfis."+u.uid]={nome:n, email:u.email||""};
+      var up={}; up["perfis."+u.uid]=meuPerfilGrupo(n);
       FB.updateDoc(FB.doc(C.db,"grupos",g),up).catch(function(e){ console.warn(e); });
     });
     closeSheet(); render(); toast("Nome atualizado");
   }).catch(function(e){ ocupado(false); showErr(authErro(e)); });
+}
+/* ---------- chave Pix: guardada em users/<conta>/config/perfil e copiada para o perfil da pessoa em cada grupo ---------- */
+function meuPerfilGrupo(nome){
+  var o={nome:nome||meuNome(), email:(C.user&&C.user.email)||""};
+  if(C.perfil && C.perfil.pix) o.pix=C.perfil.pix;
+  return o;
+}
+function ouvirPerfil(uid){
+  C.perfil=null;
+  C.unsubs.push(FB.onSnapshot(FB.doc(C.db,"users",uid,"config","perfil"),function(snap){
+    C.perfil = snap.exists() ? (snap.data()||{}) : {};
+    sincronizarPerfis();
+    if(ui.tab==="grupos") renderSemFolha();
+  }, function(e){ console.warn(e); }));
+}
+function sincronizarPerfis(){
+  if(!C.user || !C.perfil) return;
+  var me=C.user.uid, pix=C.perfil.pix||"";
+  Object.keys(C.grupos).forEach(function(gid){
+    var p=(C.grupos[gid].perfis||{})[me]||{};
+    if((p.pix||"")!==pix){
+      var up={}; up["perfis."+me]=meuPerfilGrupo(p.nome||meuNome());
+      FB.updateDoc(grupoRef(gid),up).catch(function(e){ console.warn(e); });
+    }
+  });
+}
+function tipoPix(k){
+  k=String(k||"").trim(); var d=k.replace(/\D/g,"");
+  if(/@/.test(k)) return "e-mail";
+  if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k)) return "chave aleatória";
+  if(/^\+/.test(k) || (d.length===11 && /^\(?\d{2}\)?\s?9/.test(k) && !/[.\-]\d{2}$/.test(k))) return "celular";
+  if(d.length===11) return "CPF";
+  if(d.length===14) return "CNPJ";
+  return "chave";
+}
+function pixDe(g,u){ var p=(g.perfis||{})[u]; return (p && p.pix) || ""; }
+function copiarTexto(t,msg){
+  function fb(){ window.prompt("Copie:",t); }
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function(){ toast(msg||"Copiado"); }, fb);
+  else fb();
+}
+function salvarPix(){
+  var el=document.getElementById("cPix"), v=el?el.value.trim():"";
+  if(v.length>120) return showErr("Essa chave está longa demais.","cPix");
+  ocupado(true);
+  FB.setDoc(FB.doc(C.db,"users",C.user.uid,"config","perfil"),{pix:v, atualizado:Date.now()}).then(function(){
+    C.perfil={pix:v}; sincronizarPerfis(); ocupado(false); minhaContaSheet();
+    toast(v?"Chave Pix salva. As pessoas dos seus grupos já podem copiar.":"Chave Pix removida");
+  }).catch(function(e){ ocupado(false); showErr("Não foi possível salvar ("+((e&&e.code)||"erro")+")."); });
 }
 function sairSheet(){
   var p=pendentes().length;
@@ -1255,6 +1306,7 @@ function ouvirGrupos(uid){
     C.grupos=novos;
     if(!snap.metadata.fromCache) C.gruposProntos=true;
     if(C.esperando && novos[C.esperando]) C.esperando=null;
+    setTimeout(sincronizarPerfis,0);
     if(ui.grupo && !novos[ui.grupo] && C.gruposProntos && ui.grupo!==C.esperando){
       if(sheetState && sheetState.gid===ui.grupo) closeSheet();
       ui.grupo=null;
@@ -1450,9 +1502,11 @@ function viewSaldos(g,b){
     '<p class="sub">'+(simpl ? 'Ligado: junta as dívidas para que haja o menor número de transferências. Se Ana deve a Bia e Bia deve a Caio, Ana paga direto a Caio.'
       : 'Desligado: cada pessoa paga a quem de fato pagou as despesas dela, sem compensar entre terceiros.')+' Vale para todos do grupo.</p>';
   if(!ac.length) h+='<p class="sub">Todo mundo está em dia.</p>';
+  else if(ac.some(function(a){ return a.para===C.user.uid; }) && !pixDe(g,C.user.uid)) h+='<p class="sub">Dica: cadastre sua chave Pix em <button class="link" data-act="conta">Sua conta</button> e ela aparece aqui para quem te deve.</p>';
   else h+='<div class="list">'+ac.map(function(a){
     return '<div class="row"><span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(nomeDe(g,a.de))+(a.de===C.user.uid?' deve a ':' deve a ')+esc(nomeDe(g,a.para).replace(/^Você$/,"você"))+'</span><span class="m"><span>'+gm(a.v,g)+'</span></span></span>'+
-      '<button class="btn sec2 mini" data-act="acertoSug" data-de="'+esc(a.de)+'" data-para="'+esc(a.para)+'" data-v="'+a.v+'">Registrar pagamento</button></div>';
+      '<span style="display:flex;flex-direction:column;gap:6px;align-items:stretch">'+(pixDe(g,a.para)?'<button class="btn sec2 mini" data-act="copiarPix" data-u="'+esc(a.para)+'">Copiar Pix'+(a.para===C.user.uid?'':' de '+esc(nomeDe(g,a.para).split(" ")[0]))+'</button>':'')+
+      '<button class="btn sec2 mini" data-act="acertoSug" data-de="'+esc(a.de)+'" data-para="'+esc(a.para)+'" data-v="'+a.v+'">Registrar pagamento</button></span></div>';
   }).join("")+'</div><p class="sub" style="margin-top:8px">Se foi pago só uma parte, registre o valor que foi pago; o resto continua aparecendo aqui.</p>';
   h+='<div class="tools" style="margin-top:12px"><button class="btn sec2" data-act="novoAcerto">Registrar outro pagamento</button></div></div>';
   return h;
@@ -1464,10 +1518,12 @@ function viewPessoas(g,b){
     '<div class="tools"><button class="btn" data-act="compartilhar">Compartilhar link</button><button class="btn sec2" data-act="copiarLink">Copiar link</button>'+
     (dono?'<button class="btn sec2" data-act="novoLink">Gerar novo link</button>':'')+'</div>'+
     (dono?'<p class="sub" style="margin-top:8px">Gerar um novo link faz o anterior parar de funcionar.</p>':'')+'</div>';
-  h+='<div class="sec"><h3 style="margin-bottom:10px">Pessoas no grupo</h3><div class="list">'+(g.membros||[]).map(function(u){
+  var semPix=!pixDe(g,me);
+  h+='<div class="sec"><h3 style="margin-bottom:10px">Pessoas no grupo</h3>'+(semPix?'<p class="sub">Cadastre sua chave Pix em <button class="link" data-act="conta">Sua conta</button> para quem te deve copiar e pagar.</p>':'')+'<div class="list">'+(g.membros||[]).map(function(u){
     var p=(g.perfis||{})[u]||{}, s=situacao(b[u]||0,g);
     return '<div class="row"><span class="ic" style="background:#6E7F8F">'+esc(nomeDe(g,u).charAt(0))+'</span><span class="tx"><span class="t" style="display:block">'+esc(u===me?(p.nome||meuNome())+" (você)":nomeDe(g,u))+(u===g.dono?'<span class="tag">criou</span>':'')+'</span>'+
-      '<span class="m"><span>'+esc(p.email||"")+'</span></span></span>'+
+      '<span class="m"><span>'+esc(p.email||"")+'</span></span>'+(p.pix?'<span class="m" style="margin-top:2px;white-space:normal;overflow:visible"><span style="overflow-wrap:anywhere;white-space:normal">Pix ('+tipoPix(p.pix)+'): '+esc(p.pix)+'</span></span>':'')+'</span>'+
+      (p.pix?'<button class="btn sec2 mini" data-act="copiarPix" data-u="'+esc(u)+'" style="margin-right:4px">Copiar Pix</button>':'')+
       (dono && u!==me ? '<button class="btn danger mini" data-act="removerMembro" data-u="'+esc(u)+'">Remover</button>' : '<span class="pc '+s.c+'">'+s.t+'</span>')+'</div>';
   }).join("")+'</div></div>';
   var pad=g.padrao && g.padrao.modo==="pct" && g.padrao.pcts;
@@ -1503,7 +1559,7 @@ function salvarGrupo(){
     closeSheet(); toast("Grupo atualizado"); return;
   }
   var me=C.user.uid, gid=uid()+uid(), perfis={};
-  perfis[me]={nome:meuNome(), email:C.user.email||""};
+  perfis[me]=meuPerfilGrupo();
   var g={nome:nome,tipo:st.tipo,moeda:st.moeda,dono:me,membros:[me],perfis:perfis,convite:token(),criadoEm:Date.now()};
   salvarNuvem(FB.setDoc(grupoRef(gid),g));
   C.grupos[gid]=Object.assign({},g,{id:gid});
@@ -1934,7 +1990,8 @@ function acertoSheet(g,d,sug){
   function chips(campo,sel){ return '<div class="chips" role="radiogroup">'+ps.map(function(u){
     return '<button type="button" class="chip" data-act="pick" data-g="'+campo+'" data-v="'+esc(u)+'" aria-pressed="'+(sel===u)+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div>'; }
   openSheet('<h2 id="sheetTitle">'+(isNew?"Registrar pagamento":"Editar pagamento")+'</h2>'+
-    (sug ? '<div class="note-box">'+esc(nomeDe(g,sug.de))+' deve '+gm(sug.v,g)+' a '+esc(nomeDe(g,sug.para).replace(/^Você$/,"você"))+'. Se foi pago só uma parte, troque o valor abaixo pelo que foi pago.</div>'
+    (sug ? '<div class="note-box">'+esc(nomeDe(g,sug.de))+' deve '+gm(sug.v,g)+' a '+esc(nomeDe(g,sug.para).replace(/^Você$/,"você"))+'. Se foi pago só uma parte, troque o valor abaixo pelo que foi pago.'+
+        (pixDe(g,sug.para)?'<div style="display:flex;align-items:center;gap:10px;margin-top:10px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">Pix ('+tipoPix(pixDe(g,sug.para))+'): <b>'+esc(pixDe(g,sug.para))+'</b></span><button type="button" class="btn sec2 mini" data-act="copiarPix" data-u="'+esc(sug.para)+'">Copiar</button></div>':'')+'</div>'
       : '<p class="sub">Use quando alguém devolve dinheiro a outra pessoa do grupo, por Pix ou em dinheiro. Pode ser o valor todo ou só uma parte.</p>')+
     '<div class="field"><label for="fValor">Valor pago</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(moneyInput(d.valor||(sug&&sug.v)))+'"'+(isNew&&!sug?' autofocus':'')+'></div></div>'+
     '<div class="err" id="fErr"></div>'+
@@ -2045,7 +2102,7 @@ function esperarGrupo(gid){
 function aceitarConvite(){
   var c=lerConvite(); if(!c) return closeSheet();
   var me=C.user.uid, up={membros:FB.arrayUnion(me), chaveEntrada:c.tk};
-  up["perfis."+me]={nome:meuNome(), email:C.user.email||""};
+  up["perfis."+me]=meuPerfilGrupo();
   ocupado(true); showErr("");
   FB.updateDoc(grupoRef(c.gid),up).then(function(){
     limparConvite(); ui.tab="grupos"; ui.grupo=c.gid; ui.gtab="despesas"; esperarGrupo(c.gid);
@@ -2109,6 +2166,11 @@ document.addEventListener("click",function(ev){
     case "google": entrarGoogle(); break;
     case "esqueci": esqueci(); break;
     case "salvarNome": salvarNome(); break;
+    case "salvarPix": salvarPix(); break;
+    case "copiarPix":
+      var gp=C.grupos[ui.grupo] || (sheetState && C.grupos[sheetState.gid]);
+      if(gp && pixDe(gp,t.dataset.u)) copiarTexto(pixDe(gp,t.dataset.u), "Chave Pix de "+nomeDe(gp,t.dataset.u).replace(/^Você$/,"você")+" copiada");
+      break;
     case "sairConta": sairSheet(); break;
     case "sair": sair(t.dataset.apagar==="1"); break;
     /* grupos */
