@@ -1409,7 +1409,7 @@ function viewDespesas(g){
     ((g.membros||[]).length<2?'<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button>':'')+'</div></div>';
   var grupos=[], last=null;
   ds.forEach(function(d){ var k=d.data||""; if(k!==last){ grupos.push({d:k,items:[]}); last=k; } grupos[grupos.length-1].items.push(d); });
-  return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button></div>'+
+  return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button><button class="chip" data-act="gcatEdit">Editar categorias</button></div>'+
     grupos.map(function(gr){
     return '<div class="day">'+dayLabel(gr.d)+'</div><div class="list">'+gr.items.map(function(d){
       var pg=pagosDe(d), pt=d.partes||{}, pagadores=Object.keys(pg);
@@ -1427,7 +1427,7 @@ function viewDespesas(g){
         if(liq>0.004) ef={t:"emprestou "+gm(liq,g),c:"pos"}; else if(liq<-0.004) ef={t:(paguei?"você deve ":"sua parte ")+gm(-liq,g),c:"neg"};
         else ef={t: minha?"só sua parte":"fora da divisão", c:""};
       }
-      var c=GCATS.filter(function(x){ return x.nome===d.cat; })[0] || GCATS[GCATS.length-1];
+      var c=gcats(g).filter(function(x){ return x.nome===d.cat; })[0] || {nome:d.cat||"Outros", cor:SEM_LISTA};
       var titulo=d.desc||(ent?"Entrada":c.nome), verbo=ent?(pagadores.length>1?" receberam":" recebeu"):(pagadores.length>1?" pagaram":" pagou");
       return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:'+(ent?"var(--pos)":c.cor)+'">'+(ent?'+':esc(String(titulo).charAt(0).toUpperCase()))+'</span>'+
         '<span class="tx"><span class="t" style="display:block">'+esc(titulo)+(d.parc?'<span class="tag">'+d.parc.i+'/'+d.parc.n+'</span>':'')+'</span><span class="m"><span>'+esc(nomesLista(g,pagadores))+verbo+'</span>'+(d.modo==="pct"?'<span>por %</span>':'')+'</span></span>'+
@@ -1472,6 +1472,7 @@ function viewPessoas(g,b){
     ? 'Novas despesas já vêm divididas assim: '+Object.keys(pad).map(function(u){ return esc(nomeDe(g,u))+' '+fmtPct(pad[u])+'%'; }).join(', ')+'.'
     : 'Novas despesas vêm divididas em partes iguais. Para mudar, lance uma despesa com Porcentagem e marque "Usar estas porcentagens como padrão do grupo".')+'</p>'+
     (pad?'<div class="tools"><button class="btn sec2" data-act="padraoIgual">Voltar para partes iguais</button></div>':'')+'</div>';
+  h+='<div class="sec"><h3>Categorias de despesa</h3><p class="sub">'+gcats(g).map(function(c){ return esc(c.nome); }).join(", ")+'.</p><div class="tools"><button class="btn sec2" data-act="gcatEdit">Editar categorias</button></div></div>';
   h+='<div class="sec"><h3>Grupo</h3><div class="tools"><button class="btn sec2" data-act="editarGrupo">Editar nome, tipo e moeda</button>'+
     (dono?'<button class="btn danger" data-act="excluirGrupo">Excluir grupo</button>':'<button class="btn danger" data-act="sairGrupo">Sair do grupo</button>')+'</div></div>';
   return h;
@@ -1507,6 +1508,67 @@ function salvarGrupo(){
   toast("Grupo criado. Convide as pessoas pela aba Pessoas.");
 }
 
+/* ---------- categorias de despesa do grupo (editáveis por qualquer pessoa do grupo) ---------- */
+function gcats(g){ return Array.isArray(g.cats) && g.cats.length ? g.cats : GCATS; }
+function gcatPadrao(g){ var l=gcats(g); for(var i=0;i<l.length;i++) if(l[i].padrao) return l[i].nome; return l.some(function(c){ return c.nome==="Outros"; }) ? "Outros" : l[l.length-1].nome; }
+function gcatSheet(rows,openCor,voltar){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  var st=sheetState && sheetState.type==="gcats" ? sheetState : null;
+  if(!rows){
+    var pd=gcatPadrao(g);
+    rows=gcats(g).map(function(c){ return {orig:c.nome, v:c.nome, cor:c.cor}; });
+    st={type:"gcats", gid:g.id, rows:rows, pIdx:Math.max(0,rows.findIndex(function(r){ return r.orig===pd; })), voltar:voltar||null};
+  }
+  var h='<h2 id="sheetTitle">Categorias do grupo</h2><p class="sub">Valem para todas as pessoas do grupo. Toque na cor para trocá-la. Renomear ou apagar também atualiza as despesas já lançadas.</p>';
+  rows.forEach(function(rw,i){
+    h+='<div class="lrow"><button class="sw" data-act="gcCor" data-i="'+i+'" style="background:'+rw.cor+'" aria-label="Mudar a cor de '+esc(rw.v||"categoria")+'"></button>'+
+      '<input class="inp" data-gi="'+i+'" value="'+esc(rw.v)+'" placeholder="Nome da categoria" aria-label="Nome da categoria '+(i+1)+'">'+
+      (rows.length>1?'<button class="btn danger" data-act="gcDel" data-i="'+i+'">Apagar</button>':'')+'</div>';
+    if(openCor===i) h+='<div class="pal" role="radiogroup" aria-label="Cores">'+PALETA.map(function(c){
+      return '<button data-act="gcPick" data-i="'+i+'" data-c="'+c+'" style="background:'+c+'" aria-pressed="'+(rw.cor===c)+'" aria-label="Cor '+c+'"></button>'; }).join("")+'</div>';
+  });
+  h+='<button class="btn sec2 wide" data-act="gcAdd" style="margin:4px 0 16px">Adicionar categoria</button>'+
+    '<div class="field"><label for="gcPadrao">Categoria já marcada numa despesa nova</label><select class="inp" id="gcPadrao">'+
+    rows.map(function(rw,i){ return '<option value="'+i+'"'+(i===st.pIdx?' selected':'')+'>'+esc(rw.v||"(sem nome)")+'</option>'; }).join("")+'</select></div>'+
+    '<div class="err" id="fErr"></div><div class="actions"><button class="btn sec2" data-act="gcCancel">Cancelar</button><button class="btn" data-act="gcSave">Salvar</button></div>';
+  st.rows=rows;
+  if(sheetState && sheetState.type==="gcats"){ var sh=document.getElementById("sheet"), top=sh.scrollTop; sh.innerHTML='<div class="grab"></div>'+h; sh.scrollTop=top; sheetState=st; }
+  else openSheet(h,st);
+}
+function gcRead(){
+  var st=sheetState;
+  document.querySelectorAll("#sheet .lrow input[data-gi]").forEach(function(i){ st.rows[+i.dataset.gi].v=i.value; });
+  var sel=document.getElementById("gcPadrao"); if(sel) st.pIdx=+sel.value;
+  return st;
+}
+function gcVoltar(st){
+  if(st.voltar){ var v=st.voltar; sheetState=null; dsDraw(v,true); } else closeSheet();
+}
+function gcSave(){
+  var st=gcRead(), g=C.grupos[st.gid]; if(!g) return closeSheet();
+  var vistos={};
+  for(var i=0;i<st.rows.length;i++){
+    var v=st.rows[i].v.trim(); st.rows[i].v=v;
+    if(!v) return showErr("Há uma linha sem nome. Preencha ou apague.");
+    if(vistos[v.toLowerCase()]) return showErr('"'+v+'" aparece duas vezes. Use nomes diferentes.');
+    vistos[v.toLowerCase()]=1;
+  }
+  if(st.pIdx>=st.rows.length) st.pIdx=0;
+  var padraoNovo=st.rows[st.pIdx].v, mapa={};
+  gcats(g).forEach(function(c){ mapa[c.nome]=padraoNovo; });           // apagadas vão para a categoria padrão
+  st.rows.forEach(function(r){ if(r.orig) mapa[r.orig]=r.v; });       // renomeadas
+  st.rows.forEach(function(r){ if(!r.orig && (r.v in mapa) && !st.rows.some(function(x){ return x.orig===r.v; })) mapa[r.v]=r.v; });
+  var mover=(C.despesas[g.id]||[]).filter(function(d){ return d.tipo!=="entrada" && d.tipo!=="acerto" && (d.cat in mapa) && mapa[d.cat]!==d.cat; });
+  var apagadas=mover.filter(function(d){ return !st.rows.some(function(r){ return r.orig===d.cat; }); }).length;
+  if(apagadas && !confirm(apagadas+(apagadas===1?" despesa está":" despesas estão")+' em categorias que você apagou e '+(apagadas===1?"vai":"vão")+' passar para "'+padraoNovo+'". Continuar?')) return;
+  var cats=st.rows.map(function(r,i){ var o={nome:r.v, cor:r.cor}; if(i===st.pIdx) o.padrao=true; return o; });
+  salvarNuvem(FB.updateDoc(grupoRef(g.id),{cats:cats}));
+  mover.forEach(function(d){ salvarNuvem(FB.updateDoc(FB.doc(C.db,"grupos",g.id,"despesas",d.id),{cat:mapa[d.cat]})); });
+  g.cats=cats;
+  if(st.voltar){ var v2=st.voltar; if(v2.cat in mapa) v2.cat=mapa[v2.cat]; sheetState=null; dsDraw(v2,true); }
+  else closeSheet();
+  render(); toast(mover.length ? "Categorias salvas e "+mover.length+(mover.length===1?" despesa atualizada":" despesas atualizadas") : "Categorias salvas");
+}
 /* ---------- lançamento de grupo: despesa ou entrada ---------- */
 function despesaSheet(g,d,tipo){
   var me=C.user.uid, isNew=!d; d=d||{};
@@ -1523,7 +1585,7 @@ function despesaSheet(g,d,tipo){
     if(modo==="valor" && d.parc){ /* valores de parcelas antigas continuam editáveis */ }
   }
   var st={type:"despesa", gid:g.id, id:d.id||null, isNew:isNew, tipo:d.tipo==="entrada"||tipo==="entrada"?"entrada":"gasto",
-    pag:pag, pagVals:pagVals, part:part, vals:vals, pcts:pcts, modo:modo, cat:d.cat||"Outros",
+    pag:pag, pagVals:pagVals, part:part, vals:vals, pcts:pcts, modo:modo, cat:d.cat||gcatPadrao(g),
     valor:moneyInput(d.valor), desc:d.desc||"", data:d.data||hoje(), criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null,
     parc:d.parc||null, parcOn:false, parcBase:"total", parcNVal:"2", prox:false, padrao:false, valorOrig:d.valor};
   dsDraw(st,true);
@@ -1576,7 +1638,8 @@ function dsDraw(st,first){
   if(st.isNew) h+=parcCampos(true);
   else if(st.parc) h+='<div class="note-box">Parcela <b>'+st.parc.i+' de '+st.parc.n+'</b>.</div>'+
     (st.parc.i<st.parc.n?'<label class="check"><input type="checkbox" id="fProx"'+(st.prox?' checked':'')+'> Aplicar as mudanças também às parcelas seguintes ('+(st.parc.n-st.parc.i)+')</label>':'');
-  if(!ent) h+='<div class="field"><span class="fl">Categoria</span><div class="chips" role="radiogroup">'+GCATS.map(function(c){
+  var gcs=gcats(g).slice(); if(st.cat && !gcs.some(function(c){ return c.nome===st.cat; })) gcs.push({nome:st.cat,cor:SEM_LISTA});
+  if(!ent) h+='<div class="field"><span class="fl">Categoria <button type="button" class="link" data-act="gcatEdit" style="font-size:.8rem;margin-left:6px">editar</button></span><div class="chips" role="radiogroup">'+gcs.map(function(c){
       return '<button type="button" class="chip" data-act="pick" data-g="cat" data-v="'+esc(c.nome)+'" aria-pressed="'+(st.cat===c.nome)+'"><span class="dot" style="background:'+c.cor+'"></span>'+esc(c.nome)+'</button>'; }).join("")+'</div></div>';
   h+='<div class="field"><label for="fData">Data'+(st.isNew?' (da 1ª parcela, se parcelar)':'')+'</label><input class="inp" type="date" id="fData" value="'+esc(st.data)+'"></div>'+
     '<div class="actions">'+(st.isNew?'':'<button class="btn danger" data-act="delDespesa">Excluir</button>')+'<button class="btn" data-act="salvarDespesa">'+(st.isNew?"Salvar":"Salvar alterações")+'</button></div>';
@@ -1645,7 +1708,7 @@ function dsPrev(){
   }
   if(st.modo==="igual"){
     var n=ps.filter(function(u){ return st.part[u]; }).length;
-    el.textContent = !n ? "Escolha quem divide." : (v>0 ? gm(v/n,g)+" para cada uma das "+n+(n===1?" pessoa":" pessoas") : "Dividido igualmente entre "+n+(n===1?" pessoa":" pessoas"));
+    el.textContent = !n ? "Escolha quem divide." : n===1 ? (v>0?"Tudo ("+gm(v,g)+") fica com uma pessoa.":"Fica tudo com uma pessoa.") : (v>0 ? gm(v/n,g)+" para cada uma das "+n+" pessoas" : "Dividido igualmente entre "+n+" pessoas");
   } else if(st.modo==="pct"){
     var tot=0, partes=[];
     ps.forEach(function(u){ var p=parsePct(st.pcts[u]); if(p>0){ tot+=p; if(v>0) partes.push(nomeDe(g,u)+" "+gm(v*p/100,g)); } });
@@ -1898,6 +1961,16 @@ document.addEventListener("click",function(ev){
     case "voltarGrupos": ui.grupo=null; render(); window.scrollTo({top:0}); break;
     case "gtab": ui.gtab=t.dataset.t; render(); break;
     case "novaDespesa": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null,"gasto"); break;
+    case "gcatEdit": if(sheetState && sheetState.type==="despesa"){ gcatSheet(null,null,dsRead()); } else gcatSheet(); break;
+    case "gcCor": var g1=gcRead(), ci2=+t.dataset.i; gcatSheet(g1.rows, g1.openCor===ci2?null:ci2); sheetState.openCor = (g1.openCor===ci2?null:ci2); break;
+    case "gcPick": var g2=gcRead(); g2.rows[+t.dataset.i].cor=t.dataset.c; g2.openCor=null; gcatSheet(g2.rows,null); break;
+    case "gcAdd":
+      var g3=gcRead(), us3=g3.rows.map(function(x){return x.cor;}), lv=PALETA.filter(function(c){ return us3.indexOf(c)<0; })[0]||PALETA[g3.rows.length%PALETA.length];
+      g3.rows.push({orig:null,v:"",cor:lv}); gcatSheet(g3.rows,null);
+      var gi=document.querySelectorAll("#sheet .lrow input[data-gi]"); gi[gi.length-1].focus(); break;
+    case "gcDel": var g4=gcRead(), di4=+t.dataset.i; g4.rows.splice(di4,1); if(g4.pIdx===di4) g4.pIdx=0; else if(g4.pIdx>di4) g4.pIdx--; gcatSheet(g4.rows,null); break;
+    case "gcSave": gcSave(); break;
+    case "gcCancel": gcVoltar(sheetState); break;
     case "novaEntradaG": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null,"entrada"); break;
     case "dsTipo": var stt=dsRead(); stt.tipo=t.dataset.t; dsDraw(stt,false); break;
     case "dsPag": var spg=dsRead(); spg.pag[t.dataset.u]=!spg.pag[t.dataset.u]; dsDraw(spg,false); break;
@@ -1943,7 +2016,7 @@ document.addEventListener("keydown",function(ev){
   if(ev.key==="Escape") closeSheet();
   if(ev.key==="Enter" && ev.target.tagName==="INPUT"){
     ev.preventDefault();
-    var acoes={gasto:saveGasto, entrada:saveEntrada, lista:lsSave, atalhos:atSave, despesa:salvarDespesa, acerto:salvarAcerto, grupo:salvarGrupo, minhaConta:salvarNome,
+    var acoes={gcats:gcSave, gasto:saveGasto, entrada:saveEntrada, lista:lsSave, atalhos:atSave, despesa:salvarDespesa, acerto:salvarAcerto, grupo:salvarGrupo, minhaConta:salvarNome,
       conta:function(){ sheetState.modo==="criar"?criarConta():entrar(); }};
     if(acoes[sheetState.type]) acoes[sheetState.type]();
   }
@@ -1963,6 +2036,7 @@ document.addEventListener("change",function(ev){
   }
   if(ev.target.id==="fData" && sheetState && sheetState.parcOn) parcPrev(sheetState.gid&&C.grupos[sheetState.gid]?C.grupos[sheetState.gid].moeda:null);
   if(ev.target.id==="lsPadrao" && sheetState) sheetState.pIdx=+ev.target.value;
+  if(ev.target.id==="gcPadrao" && sheetState) sheetState.pIdx=+ev.target.value;
   if(ev.target.id==="restoreInput" && ev.target.files[0]){ restore(ev.target.files[0]); ev.target.value=""; }
 });
 window.addEventListener("storage",function(ev){

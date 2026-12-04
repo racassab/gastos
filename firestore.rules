@@ -29,11 +29,11 @@ service cloud.firestore {
       allow delete: if logado() && resource.data.dono == eu();
 
       allow update: if
-        // qualquer membro: muda nome, tipo, moeda, simplificação, divisão padrão e o próprio nome
-        (membro() && mudou().hasOnly(['nome', 'tipo', 'moeda', 'perfis', 'simplificar', 'padrao']) && soMeuPerfil())
+        // qualquer membro: muda nome, tipo, moeda, simplificação, divisão padrão, categorias e o próprio nome
+        (membro() && mudou().hasOnly(['nome', 'tipo', 'moeda', 'perfis', 'simplificar', 'padrao', 'cats']) && soMeuPerfil())
         // quem criou o grupo: também troca o link e remove pessoas (não pode passar o grupo adiante)
         || (membro() && resource.data.dono == eu()
-            && mudou().hasOnly(['nome', 'tipo', 'moeda', 'perfis', 'simplificar', 'padrao', 'convite', 'membros'])
+            && mudou().hasOnly(['nome', 'tipo', 'moeda', 'perfis', 'simplificar', 'padrao', 'cats', 'convite', 'membros'])
             && eu() in request.resource.data.membros)
         // membro sai do grupo
         || (membro() && mudou().hasOnly(['membros'])
