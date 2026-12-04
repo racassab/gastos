@@ -462,7 +462,7 @@ function viewGastos(){
     var pk=prevKey(), pm=getMonth(pk.k);
     return '<div class="empty"><p>Nenhum gasto em '+MESES[ui.month].toLowerCase()+'.</p><div class="stack">'+
       '<button class="btn" data-act="newGasto">Registrar gasto</button>'+
-      (pm.gastos.length?'<button class="btn sec2" data-act="copyGastos">Copiar os '+pm.gastos.length+' gastos de '+esc(pk.name.toLowerCase())+'</button>':'')+
+      (pm.gastos.filter(function(x){return !x.parc;}).length?'<button class="btn sec2" data-act="copyGastos">Copiar os '+pm.gastos.filter(function(x){return !x.parc;}).length+' gastos de '+esc(pk.name.toLowerCase())+'</button>':'')+
       '</div></div>'+editarListas();
   }
   var cats = catItems(r.byCat).filter(function(c){return c.value;});
@@ -484,7 +484,7 @@ function editarListas(){
 function rowGasto(g){
   var c=g.cat||padrao("cat"), col=catColor(c);
   return '<button class="row" data-act="editGasto" data-id="'+g.id+'"><span class="ic" style="background:'+col+'">'+esc(c.charAt(0))+'</span>'+
-    '<span class="tx"><span class="t" style="display:block">'+esc(g.desc||c)+'</span><span class="m">'+(g.desc?'<span>'+esc(c)+'</span>':'')+'<span>'+esc(g.met||padrao("met"))+'</span>'+(g.obs?'<span>'+esc(g.obs)+'</span>':'')+'</span></span>'+
+    '<span class="tx"><span class="t" style="display:block">'+esc(g.desc||c)+(g.parc?'<span class="tag">'+g.parc.i+'/'+g.parc.n+'</span>':'')+'</span><span class="m">'+(g.desc?'<span>'+esc(c)+'</span>':'')+'<span>'+esc(g.met||padrao("met"))+'</span>'+(g.obs?'<span>'+esc(g.obs)+'</span>':'')+'</span></span>'+
     '<span class="v">'+brl(g.valor)+'</span></button>';
 }
 
@@ -599,10 +599,12 @@ function gastoSheet(g){
     '<div class="field"><span class="fl">Categoria</span>'+chipGroup("cat",selCat)+'</div>'+
     '<div class="field"><span class="fl">Forma de pagamento</span>'+chipGroup("met",selMet)+'</div>'+
     '<div class="field"><label for="fDesc">Descrição</label><input class="inp" id="fDesc" value="'+esc(g.desc)+'" placeholder="Ex.: mercado, conta de luz"></div>'+
-    '<div class="two"><div class="field"><label for="fData">Data</label><input class="inp" type="date" id="fData" min="'+b.min+'" max="'+b.max+'" value="'+esc(g.data||defDate)+'"></div>'+
+    '<div class="two"><div class="field"><label for="fData">Data'+(isNew?' (da 1ª parcela, se parcelar)':'')+'</label><input class="inp" type="date" id="fData" min="'+b.min+'" max="'+b.max+'" value="'+esc(g.data||defDate)+'"></div>'+
     '<div class="field"><label for="fObs">Observações</label><input class="inp" id="fObs" value="'+esc(g.obs)+'"></div></div>'+
+    (isNew ? parcCampos(false) : (g.parc ? '<div class="note-box">Parcela <b>'+g.parc.i+' de '+g.parc.n+'</b>. As outras ficam nos meses '+(g.parc.i>1?'anteriores e ':'')+'seguintes.</div>'+
+      (g.parc.i<g.parc.n ? '<label class="check"><input type="checkbox" id="fProx"> Aplicar as mudanças também às parcelas seguintes ('+(g.parc.n-g.parc.i)+')</label>' : '') : ''))+
     '<div class="actions">'+(isNew?'':'<button class="btn danger" data-act="delGasto">Excluir</button>')+'<button class="btn" data-act="saveGasto">'+(isNew?'Salvar gasto':'Salvar alterações')+'</button></div>',
-    {type:"gasto", id:g.id||null, cat:selCat, met:selMet}
+    {type:"gasto", id:g.id||null, cat:selCat, met:selMet, parcOn:false, parcBase:"total", parc:g.parc||null}
   );
 }
 function entradaSheet(e,nome){
@@ -724,14 +726,107 @@ function atSave(){
 }
 function showErr(msg,focusId){ var el=document.getElementById("fErr"); el.textContent=msg; if(focusId) document.getElementById(focusId).focus(); }
 
+/* ---------- parcelas (usadas no controle pessoal e nos grupos) ---------- */
+function parcCampos(grupo){
+  return '<div class="field"><span class="fl">Pagamento</span><div class="seg">'+
+    '<button type="button" data-act="parcModo" data-on="0" aria-pressed="true">À vista</button>'+
+    '<button type="button" data-act="parcModo" data-on="1" aria-pressed="false">Parcelado</button></div>'+
+    '<div id="parcBox" hidden><div class="two"><div class="field" style="margin-bottom:8px"><label for="fParcN">Número de parcelas</label>'+
+    '<input class="inp" id="fParcN" inputmode="numeric" value="2" maxlength="2"></div>'+
+    '<div class="field" style="margin-bottom:8px"><span class="fl">O valor digitado é</span><div class="chips">'+
+    '<button type="button" class="chip" data-act="parcBase" data-b="total" aria-pressed="true">Total</button>'+
+    '<button type="button" class="chip" data-act="parcBase" data-b="parcela" aria-pressed="false">Da parcela</button></div></div></div>'+
+    '<p class="sub" id="parcPrev" style="margin:0"></p>'+
+    (grupo?'':'<p class="sub" style="margin:4px 0 0">Cada parcela entra como um gasto no mês dela.</p>')+'</div></div>';
+}
+function parcN(){ var el=document.getElementById("fParcN"); var n=el?parseInt(el.value,10):1; return isFinite(n)?n:0; }
+/* divide um total em centavos em n parcelas; a sobra de centavos vai para a primeira */
+function parcValores(cents,n,base){
+  var out=[];
+  if(base==="parcela"){ for(var i=0;i<n;i++) out.push(cents); return out; }
+  var b=Math.floor(cents/n), r=cents-b*n;
+  for(var j=0;j<n;j++) out.push(b+(j===0?r:0));
+  return out;
+}
+function somaMeses(y,m,i){ var t=m+i; return {y:y+Math.floor(t/12), m:((t%12)+12)%12}; }
+function dataNoMes(data,y,m){
+  if(!data) return "";
+  var last=new Date(y,m+1,0).getDate(), d=Math.min(+data.slice(8,10)||1,last);
+  return key(y,m)+"-"+pad2(d);
+}
+function parcPrev(moedaCod){
+  var st=sheetState, el=document.getElementById("parcPrev"); if(!el || !st || !st.parcOn) return;
+  var v=parseMoney(document.getElementById("fValor").value), n=parcN();
+  if(!(n>=2 && n<=72)){ el.textContent="Digite de 2 a 72 parcelas."; return; }
+  var y=ui.year, m=ui.month, dt=document.getElementById("fData"), dv=dt&&dt.value;
+  if(dv){ y=+dv.slice(0,4); m=+dv.slice(5,7)-1; }
+  var fim=somaMeses(y,m,n-1);
+  var per = MES_C[m].toLowerCase()+"/"+y+" a "+MES_C[fim.m].toLowerCase()+"/"+fim.y;
+  if(!(v>0)){ el.textContent=n+" parcelas, de "+per+"."; return; }
+  var vs=parcValores(Math.round(v*100),n,st.parcBase), fmt=function(c){ return moedaCod?money(c/100,moedaCod):brl(c/100); };
+  el.textContent = n+"x de "+fmt(vs[n-1])+(vs[0]!==vs[n-1]?" (1ª de "+fmt(vs[0])+")":"")+" · total "+fmt(vs.reduce(function(a,b){return a+b;},0))+" · "+per;
+}
 function saveGasto(){
-  var v=parseMoney(document.getElementById("fValor").value);
+  var st=sheetState, v=parseMoney(document.getElementById("fValor").value);
   if(!(v>0)){ showErr("Digite um valor maior que zero, por exemplo 49,90.","fValor"); return; }
   var k=curKey(), m=ensureMonth(k);
-  var obj={valor:v, cat:sheetState.cat, met:sheetState.met, desc:document.getElementById("fDesc").value.trim(), data:document.getElementById("fData").value, obs:document.getElementById("fObs").value.trim()};
-  if(sheetState.id){ var g=m.gastos.find(function(x){return x.id===sheetState.id;}); if(g) Object.assign(g,obj); toast("Gasto atualizado"); }
-  else { obj.id=uid(); m.gastos.push(obj); toast("Gasto salvo"); }
+  var obj={valor:v, cat:st.cat, met:st.met, desc:document.getElementById("fDesc").value.trim(), data:document.getElementById("fData").value, obs:document.getElementById("fObs").value.trim()};
+  if(st.id){
+    var g=m.gastos.find(function(x){return x.id===st.id;});
+    var prox=document.getElementById("fProx"), mudou=0;
+    if(g){
+      var valorMudou = g.valor!==v;
+      Object.assign(g,obj);
+      if(prox && prox.checked && g.parc){
+        Object.keys(S.months).forEach(function(mk){ normalize(S.months[mk]).gastos.forEach(function(x){
+          if(x!==g && x.parc && x.parc.id===g.parc.id && x.parc.i>g.parc.i){
+            x.cat=obj.cat; x.met=obj.met; x.desc=obj.desc; x.obs=obj.obs; if(valorMudou) x.valor=v; mudou++;
+          }
+        }); });
+      }
+    }
+    closeSheet(); saveLocal(); render();
+    toast(mudou ? "Esta e mais "+mudou+(mudou===1?" parcela atualizadas":" parcelas atualizadas") : "Gasto atualizado");
+    return;
+  }
+  if(st.parcOn){
+    var n=parcN();
+    if(!(n>=2 && n<=72)){ showErr("Digite de 2 a 72 parcelas.","fParcN"); return; }
+    var pid=uid(), vs=parcValores(Math.round(v*100),n,st.parcBase);
+    var y0=ui.year, m0=ui.month;
+    if(obj.data){ y0=+obj.data.slice(0,4); m0=+obj.data.slice(5,7)-1; }
+    for(var i=0;i<n;i++){
+      var ym=somaMeses(y0,m0,i), kk=key(ym.y,ym.m);
+      ensureMonth(kk).gastos.push(Object.assign({},obj,{id:uid(), valor:vs[i]/100, data:dataNoMes(obj.data,ym.y,ym.m), parc:{id:pid,i:i+1,n:n}}));
+    }
+    var fim=somaMeses(y0,m0,n-1);
+    closeSheet(); saveLocal(); render();
+    toast(n+" parcelas lançadas, de "+MES_C[m0].toLowerCase()+"/"+y0+" a "+MES_C[fim.m].toLowerCase()+"/"+fim.y);
+    return;
+  }
+  obj.id=uid(); m.gastos.push(obj); toast("Gasto salvo");
   closeSheet(); commit(k);
+}
+function parcDelSheet(parc,onde){
+  openSheet('<h2 id="sheetTitle">Excluir parcela</h2><p class="sub">Esta é a parcela '+parc.i+' de '+parc.n+'. O que você quer excluir?</p>'+
+    '<div class="stack"><button class="btn danger" data-act="delParc" data-m="uma">Só esta parcela</button>'+
+    (parc.i<parc.n?'<button class="btn danger" data-act="delParc" data-m="prox">Esta e as seguintes ('+(parc.n-parc.i+1)+')</button>':'')+
+    '<button class="btn danger" data-act="delParc" data-m="todas">Todas as '+parc.n+' parcelas</button>'+
+    '<button class="btn sec2" data-act="close">Cancelar</button></div>', Object.assign({}, sheetState, {type:"delParc", onde:onde, parc:parc}));
+}
+function parcAlvo(x,parc,modo){
+  if(!x.parc || x.parc.id!==parc.id) return false;
+  return modo==="todas" || (modo==="prox" && x.parc.i>=parc.i) || (modo==="uma" && x.parc.i===parc.i);
+}
+function delParcPessoal(modo){
+  var parc=sheetState.parc, n=0;
+  Object.keys(S.months).forEach(function(mk){
+    var mm=normalize(S.months[mk]), antes=mm.gastos.length;
+    mm.gastos=mm.gastos.filter(function(x){ return !parcAlvo(x,parc,modo); });
+    n+=antes-mm.gastos.length; S.months[mk]=mm;
+  });
+  closeSheet(); saveLocal(); render();
+  toast(n===1?"Parcela excluída":n+" parcelas excluídas");
 }
 function saveEntrada(){
   var v=parseMoney(document.getElementById("fValor").value);
@@ -746,6 +841,7 @@ function saveEntrada(){
 function removeItem(list){
   var k=curKey(), m=ensureMonth(k), arr=m[list], idx=arr.findIndex(function(x){return x.id===sheetState.id;});
   if(idx<0) return;
+  if(list==="gastos" && arr[idx].parc && arr[idx].parc.n>1){ parcDelSheet(arr[idx].parc,"pessoal"); return; }
   var removed=arr.splice(idx,1)[0];
   closeSheet(); commit(k);
   toast(list==="gastos"?"Gasto excluído":"Entrada excluída", function(){ ensureMonth(k)[list].splice(idx,0,removed); commit(k); });
@@ -753,6 +849,7 @@ function removeItem(list){
 function copyFromPrev(list){
   var pk=prevKey(), pm=getMonth(pk.k), k=curKey(), m=ensureMonth(k), b=monthBounds(), lastDay=+b.max.slice(-2);
   pm[list].forEach(function(x){
+    if(x.parc) return; // parcelas já estão lançadas no mês certo
     var c=Object.assign({},x,{id:uid()});
     if(list==="gastos" && x.data){ var d=Math.min(+x.data.slice(8,10),lastDay); c.data=key(ui.year,ui.month)+"-"+String(d).padStart(2,"0"); }
     m[list].push(c);
@@ -767,7 +864,7 @@ function exportCSV(){
   for(var i=0;i<12;i++){
     var m=getMonth(key(ui.year,i));
     m.entradas.forEach(function(e){ lines.push([MESES[i],"Entrada","","",e.nome,fmtNum.format(e.valor||0),"",""]); });
-    m.gastos.forEach(function(g){ lines.push([MESES[i],"Gasto",g.data?g.data.split("-").reverse().join("/"):"",g.cat||padrao("cat"),g.desc||"",fmtNum.format(g.valor||0),g.met||padrao("met"),g.obs||""]); });
+    m.gastos.forEach(function(g){ lines.push([MESES[i],"Gasto",g.data?g.data.split("-").reverse().join("/"):"",g.cat||padrao("cat"),(g.desc||"")+(g.parc?" ("+g.parc.i+"/"+g.parc.n+")":""),fmtNum.format(g.valor||0),g.met||padrao("met"),g.obs||""]); });
   }
   var csv="\uFEFF"+lines.map(function(r){ return r.map(function(c){ c=String(c); return /[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c; }).join(";"); }).join("\r\n");
   saveFile("controle_de_gastos_"+ui.year+".csv", csv, "text/csv");
@@ -1159,13 +1256,19 @@ function pessoas(g,extra){
   if(extra){ [extra.pagou].concat(Object.keys(extra.partes||{})).forEach(function(u){ if(u && l.indexOf(u)<0) l.push(u); }); }
   return l;
 }
+/* quem pagou (ou recebeu) quanto; despesas antigas só tinham "pagou" */
+function pagosDe(d){
+  if(d.pagos && typeof d.pagos==="object") return d.pagos;
+  var o={}; if(d.pagou) o[d.pagou]=Number(d.valor)||0; return o;
+}
+function sinal(d){ return d.tipo==="entrada" ? -1 : 1; }
 function saldos(g){
   var b={};
   (g.membros||[]).forEach(function(u){ b[u]=0; });
   (C.despesas[g.id]||[]).forEach(function(d){
-    var v=Number(d.valor)||0;
-    b[d.pagou]=(b[d.pagou]||0)+v;
-    Object.keys(d.partes||{}).forEach(function(u){ b[u]=(b[u]||0)-(Number(d.partes[u])||0); });
+    var s=sinal(d), pg=pagosDe(d), pt=d.partes||{};
+    Object.keys(pg).forEach(function(u){ b[u]=(b[u]||0)+s*(Number(pg[u])||0); });
+    Object.keys(pt).forEach(function(u){ b[u]=(b[u]||0)-s*(Number(pt[u])||0); });
   });
   Object.keys(b).forEach(function(u){ b[u]=Math.round(b[u]*100)/100; });
   return b;
@@ -1183,6 +1286,47 @@ function sugerirAcertos(b){
     if(cred[j].v<0.005) j++;
   }
   return out;
+}
+/* sem simplificar: quem deve a quem, de acordo com cada lançamento */
+function dividasPares(g){
+  var dv={};
+  function soma(a,b,v){ if(a===b || !(v>0)) return; dv[a]=dv[a]||{}; dv[a][b]=(dv[a][b]||0)+v; }
+  (C.despesas[g.id]||[]).forEach(function(d){
+    var V=Number(d.valor)||0; if(!V) return;
+    var pg=pagosDe(d), pt=d.partes||{};
+    Object.keys(pt).forEach(function(u){
+      Object.keys(pg).forEach(function(p){
+        var v=(Number(pt[u])||0)*(Number(pg[p])||0)/V;
+        if(d.tipo==="entrada") soma(p,u,v);   // quem recebeu repassa a parte de cada um
+        else soma(u,p,v);                     // cada um deve a sua parte a quem pagou
+      });
+    });
+  });
+  var out=[], vistos={};
+  Object.keys(dv).forEach(function(a){ Object.keys(dv[a]).forEach(function(b){
+    var k=[a,b].sort().join("|"); if(vistos[k]) return; vistos[k]=1;
+    var liq=Math.round(((dv[a][b]||0)-((dv[b]||{})[a]||0))*100)/100;
+    if(liq>0.004) out.push({de:a,para:b,v:liq}); else if(liq<-0.004) out.push({de:b,para:a,v:-liq});
+  }); });
+  return out.sort(function(x,y){ return y.v-x.v; });
+}
+/* reparte um valor em centavos proporcionalmente aos pesos; os centavos que sobram vão para os maiores restos */
+function distribuir(cents,pesos,ordem){
+  var us=(ordem||Object.keys(pesos)).filter(function(u){ return pesos[u]>0; });
+  var W=us.reduce(function(a,u){ return a+pesos[u]; },0), out={}, usados=0;
+  if(!W) return out;
+  var fr=us.map(function(u,i){ var x=cents*pesos[u]/W, f=Math.floor(x+1e-9); out[u]=f; usados+=f; return {u:u,r:x-f,i:i}; });
+  fr.sort(function(a,b){ return (b.r-a.r) || (a.i-b.i); });
+  for(var k=0; k<cents-usados; k++) out[fr[k%fr.length].u]++;
+  Object.keys(out).forEach(function(u){ out[u]=out[u]/100; if(!out[u]) delete out[u]; });
+  return out;
+}
+function maiorDe(m){ var best=null; Object.keys(m).forEach(function(u){ if(best===null || m[u]>m[best]) best=u; }); return best; }
+function nomesLista(g,us){
+  var n=us.map(function(u){ return nomeDe(g,u); });
+  if(n.length<=1) return n[0]||"";
+  if(n.length===2) return n[0]+" e "+n[1].replace(/^Você$/,"você");
+  return n.length+" pessoas";
 }
 function situacao(v,g){
   if(v>0.004) return {t:"recebe "+gm(v,g), c:"pos"};
@@ -1216,13 +1360,18 @@ function despesasOrdenadas(g){
   });
 }
 function viewGrupo(g){
-  var me=C.user.uid, b=saldos(g), meu=b[me]||0, total=0, minha=0, t=TIPOS[g.tipo]||TIPOS.outro, n=(g.membros||[]).length;
-  (C.despesas[g.id]||[]).forEach(function(d){ if(d.tipo!=="acerto"){ total+=Number(d.valor)||0; minha+=Number((d.partes||{})[me])||0; } });
+  var me=C.user.uid, b=saldos(g), meu=b[me]||0, total=0, minha=0, ent=0, t=TIPOS[g.tipo]||TIPOS.outro, n=(g.membros||[]).length;
+  (C.despesas[g.id]||[]).forEach(function(d){
+    if(d.tipo==="acerto") return;
+    if(d.tipo==="entrada"){ ent+=Number(d.valor)||0; return; }
+    total+=Number(d.valor)||0; minha+=Number((d.partes||{})[me])||0;
+  });
   var h='<button class="back" data-act="voltarGrupos">‹ Todos os grupos</button><h2>'+esc(g.nome)+'</h2><p class="sub">'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</p>'+
     '<section class="band in">'+guilloche()+'<div class="lbl">'+(meu>0.004?"Você tem a receber":meu<-0.004?"Você deve":"Seu saldo no grupo")+'</div>'+
-    '<div class="big">'+gm(Math.abs(meu),g)+'</div><div class="split"><div><b>'+gm(total,g)+'</b><span>Gasto pelo grupo</span></div><div><b>'+gm(minha,g)+'</b><span>Sua parte</span></div></div>'+
+    '<div class="big">'+gm(Math.abs(meu),g)+'</div><div class="split"><div><b>'+gm(total,g)+'</b><span>Gasto pelo grupo</span></div><div><b>'+gm(minha,g)+'</b><span>Sua parte dos gastos</span></div></div>'+
+    (ent>0 ? '<div class="note">Entradas do grupo: '+gm(ent,g)+'</div>' : '')+
     (Math.abs(meu)<=0.004 && total>0 ? '<div class="note">Você está em dia com o grupo.</div>':'')+'</section>'+
-    '<div class="seg" role="tablist">'+[["despesas","Despesas"],["saldos","Saldos"],["grupo","Pessoas"]].map(function(x){
+    '<div class="seg" role="tablist">'+[["despesas","Lançamentos"],["saldos","Saldos"],["grupo","Pessoas"]].map(function(x){
       return '<button role="tab" data-act="gtab" data-t="'+x[0]+'" aria-pressed="'+(ui.gtab===x[0])+'" aria-selected="'+(ui.gtab===x[0])+'">'+x[1]+'</button>'; }).join("")+'</div>';
   if(ui.gtab==="saldos") return h+viewSaldos(g,b);
   if(ui.gtab==="grupo") return h+viewPessoas(g,b);
@@ -1230,25 +1379,34 @@ function viewGrupo(g){
 }
 function viewDespesas(g){
   var ds=despesasOrdenadas(g), me=C.user.uid;
-  if(!ds.length) return '<div class="empty"><p>Nenhuma despesa ainda.'+((g.membros||[]).length<2?' Convide as pessoas do grupo e comece a lançar.':'')+'</p><div class="stack">'+
-    '<button class="btn" data-act="novaDespesa">Lançar despesa</button>'+((g.membros||[]).length<2?'<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button>':'')+'</div></div>';
+  if(!ds.length) return '<div class="empty"><p>Nenhum lançamento ainda.'+((g.membros||[]).length<2?' Convide as pessoas do grupo e comece a lançar.':'')+'</p><div class="stack">'+
+    '<button class="btn" data-act="novaDespesa">Lançar despesa</button><button class="btn sec2" data-act="novaEntradaG">Lançar entrada</button>'+
+    ((g.membros||[]).length<2?'<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button>':'')+'</div></div>';
   var grupos=[], last=null;
   ds.forEach(function(d){ var k=d.data||""; if(k!==last){ grupos.push({d:k,items:[]}); last=k; } grupos[grupos.length-1].items.push(d); });
-  return grupos.map(function(gr){
+  return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button></div>'+
+    grupos.map(function(gr){
     return '<div class="day">'+dayLabel(gr.d)+'</div><div class="list">'+gr.items.map(function(d){
+      var pg=pagosDe(d), pt=d.partes||{}, pagadores=Object.keys(pg);
       if(d.tipo==="acerto"){
-        var para=Object.keys(d.partes||{})[0];
+        var para=Object.keys(pt)[0];
         return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:var(--accent)">⇄</span>'+
-          '<span class="tx"><span class="t" style="display:block">'+esc(nomeDe(g,d.pagou))+' pagou '+esc(nomeDe(g,para).replace(/^Você$/,"você"))+'</span><span class="m"><span>Acerto de contas</span></span></span>'+
+          '<span class="tx"><span class="t" style="display:block">'+esc(nomesLista(g,pagadores))+' pagou '+esc(nomeDe(g,para).replace(/^Você$/,"você"))+'</span><span class="m"><span>Pagamento entre pessoas</span></span></span>'+
           '<span class="v">'+gm(d.valor,g)+'</span></button>';
       }
-      var minha=Number((d.partes||{})[me])||0, ef;
-      if(d.pagou===me){ var emp=Math.round(((Number(d.valor)||0)-minha)*100)/100; ef = emp>0.004 ? {t:"emprestou "+gm(emp,g),c:"pos"} : {t:"só sua",c:""}; }
-      else ef = minha>0.004 ? {t:"sua parte "+gm(minha,g),c:"neg"} : {t:"fora da divisão",c:""};
+      var ent=d.tipo==="entrada", minha=Number(pt[me])||0, paguei=Number(pg[me])||0, liq=Math.round((paguei-minha)*100)/100, ef;
+      if(ent){
+        if(liq>0.004) ef={t:"repassar "+gm(liq,g),c:"neg"}; else if(liq<-0.004) ef={t:"a receber "+gm(-liq,g),c:"pos"};
+        else ef={t: minha?"sua parte "+gm(minha,g):"fora da divisão", c:""};
+      } else {
+        if(liq>0.004) ef={t:"emprestou "+gm(liq,g),c:"pos"}; else if(liq<-0.004) ef={t:(paguei?"você deve ":"sua parte ")+gm(-liq,g),c:"neg"};
+        else ef={t: minha?"só sua parte":"fora da divisão", c:""};
+      }
       var c=GCATS.filter(function(x){ return x.nome===d.cat; })[0] || GCATS[GCATS.length-1];
-      return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:'+c.cor+'">'+esc(String(d.desc||c.nome).charAt(0).toUpperCase())+'</span>'+
-        '<span class="tx"><span class="t" style="display:block">'+esc(d.desc||c.nome)+'</span><span class="m"><span>'+esc(nomeDe(g,d.pagou))+' pagou</span></span></span>'+
-        '<span><span class="v" style="display:block;text-align:right">'+gm(d.valor,g)+'</span><span class="pc '+ef.c+'" style="display:block">'+ef.t+'</span></span></button>';
+      var titulo=d.desc||(ent?"Entrada":c.nome), verbo=ent?(pagadores.length>1?" receberam":" recebeu"):(pagadores.length>1?" pagaram":" pagou");
+      return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:'+(ent?"var(--pos)":c.cor)+'">'+(ent?'+':esc(String(titulo).charAt(0).toUpperCase()))+'</span>'+
+        '<span class="tx"><span class="t" style="display:block">'+esc(titulo)+(d.parc?'<span class="tag">'+d.parc.i+'/'+d.parc.n+'</span>':'')+'</span><span class="m"><span>'+esc(nomesLista(g,pagadores))+verbo+'</span>'+(d.modo==="pct"?'<span>por %</span>':'')+'</span></span>'+
+        '<span><span class="v'+(ent?' pos':'')+'" style="display:block;text-align:right">'+(ent?'+':'')+gm(d.valor,g)+'</span><span class="pc '+ef.c+'" style="display:block">'+ef.t+'</span></span></button>';
     }).join("")+'</div>';
   }).join("");
 }
@@ -1258,13 +1416,16 @@ function viewSaldos(g,b){
     var s=situacao(b[u]||0,g);
     return '<div class="row"><span class="ic" style="background:'+(s.c==="pos"?"var(--pos)":s.c==="neg"?"var(--neg)":"#6E7F8F")+'">'+esc(nomeDe(g,u).charAt(0))+'</span><span class="tx"><span class="t" style="display:block">'+esc(nomeDe(g,u))+'</span></span><span class="v '+s.c+'">'+s.t+'</span></div>';
   }).join("")+'</div></div>';
-  var ac=sugerirAcertos(b);
-  h+='<div class="sec"><h3>Como acertar</h3>';
+  var simpl = g.simplificar!==false, ac = simpl ? sugerirAcertos(b) : dividasPares(g);
+  h+='<div class="sec"><h3>Quem paga quem</h3>'+
+    '<label class="check" style="margin:8px 0 4px"><input type="checkbox" id="gSimpl"'+(simpl?' checked':'')+'> Simplificar pagamentos</label>'+
+    '<p class="sub">'+(simpl ? 'Ligado: junta as dívidas para que haja o menor número de transferências. Se Ana deve a Bia e Bia deve a Caio, Ana paga direto a Caio.'
+      : 'Desligado: cada pessoa paga a quem de fato pagou as despesas dela, sem compensar entre terceiros.')+' Vale para todos do grupo.</p>';
   if(!ac.length) h+='<p class="sub">Todo mundo está em dia.</p>';
-  else h+='<p class="sub">O jeito com menos transferências para todo mundo ficar em dia. Depois que alguém pagar, toque em Registrar.</p><div class="list">'+ac.map(function(a){
-    return '<div class="row"><span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(nomeDe(g,a.de))+' → '+esc(nomeDe(g,a.para))+'</span><span class="m"><span>'+gm(a.v,g)+'</span></span></span>'+
-      '<button class="btn sec2 mini" data-act="acertoSug" data-de="'+esc(a.de)+'" data-para="'+esc(a.para)+'" data-v="'+a.v+'">Registrar</button></div>';
-  }).join("")+'</div>';
+  else h+='<div class="list">'+ac.map(function(a){
+    return '<div class="row"><span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(nomeDe(g,a.de))+(a.de===C.user.uid?' deve a ':' deve a ')+esc(nomeDe(g,a.para).replace(/^Você$/,"você"))+'</span><span class="m"><span>'+gm(a.v,g)+'</span></span></span>'+
+      '<button class="btn sec2 mini" data-act="acertoSug" data-de="'+esc(a.de)+'" data-para="'+esc(a.para)+'" data-v="'+a.v+'">Registrar pagamento</button></div>';
+  }).join("")+'</div><p class="sub" style="margin-top:8px">Se foi pago só uma parte, registre o valor que foi pago; o resto continua aparecendo aqui.</p>';
   h+='<div class="tools" style="margin-top:12px"><button class="btn sec2" data-act="novoAcerto">Registrar outro pagamento</button></div></div>';
   return h;
 }
@@ -1281,6 +1442,11 @@ function viewPessoas(g,b){
       '<span class="m"><span>'+esc(p.email||"")+'</span></span></span>'+
       (dono && u!==me ? '<button class="btn danger mini" data-act="removerMembro" data-u="'+esc(u)+'">Remover</button>' : '<span class="pc '+s.c+'">'+s.t+'</span>')+'</div>';
   }).join("")+'</div></div>';
+  var pad=g.padrao && g.padrao.modo==="pct" && g.padrao.pcts;
+  h+='<div class="sec"><h3>Divisão padrão</h3><p class="sub">'+(pad
+    ? 'Novas despesas já vêm divididas assim: '+Object.keys(pad).map(function(u){ return esc(nomeDe(g,u))+' '+fmtPct(pad[u])+'%'; }).join(', ')+'.'
+    : 'Novas despesas vêm divididas em partes iguais. Para mudar, lance uma despesa com Porcentagem e marque "Usar estas porcentagens como padrão do grupo".')+'</p>'+
+    (pad?'<div class="tools"><button class="btn sec2" data-act="padraoIgual">Voltar para partes iguais</button></div>':'')+'</div>';
   h+='<div class="sec"><h3>Grupo</h3><div class="tools"><button class="btn sec2" data-act="editarGrupo">Editar nome, tipo e moeda</button>'+
     (dono?'<button class="btn danger" data-act="excluirGrupo">Excluir grupo</button>':'<button class="btn danger" data-act="sairGrupo">Sair do grupo</button>')+'</div></div>';
   return h;
@@ -1316,101 +1482,215 @@ function salvarGrupo(){
   toast("Grupo criado. Convide as pessoas pela aba Pessoas.");
 }
 
-function despesaSheet(g,d){
+/* ---------- lançamento de grupo: despesa ou entrada ---------- */
+function despesaSheet(g,d,tipo){
   var me=C.user.uid, isNew=!d; d=d||{};
-  var part={}, vals={};
-  if(isNew) (g.membros||[]).forEach(function(u){ part[u]=true; });
-  else Object.keys(d.partes||{}).forEach(function(u){ part[u]=true; vals[u]=moneyInput(d.partes[u]); });
-  var st={type:"despesa", gid:g.id, id:d.id||null, isNew:isNew, pagou:d.pagou||me, cat:d.cat||"Outros", modo:d.modo||"igual", part:part, vals:vals,
-    valor:moneyInput(d.valor), desc:d.desc||"", data:d.data||hoje(), criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null};
+  var pag={}, pagVals={}, part={}, vals={}, pcts={}, modo=d.modo||"igual";
+  if(isNew){
+    pag[me]=true;
+    var pad=g.padrao && g.padrao.modo==="pct" && g.padrao.pcts;
+    (g.membros||[]).forEach(function(u){ part[u]=true; });
+    if(pad){ modo="pct"; Object.keys(pad).forEach(function(u){ if(g.membros.indexOf(u)>=0) pcts[u]=fmtPct(pad[u]); }); }
+  } else {
+    var pg=pagosDe(d), pt=d.partes||{}, V=Number(d.valor)||0;
+    Object.keys(pg).forEach(function(u){ pag[u]=true; pagVals[u]=moneyInput(pg[u]); });
+    Object.keys(pt).forEach(function(u){ part[u]=true; vals[u]=moneyInput(pt[u]); pcts[u]=fmtPct(d.pcts&&d.pcts[u]!=null ? d.pcts[u] : (V?pt[u]/V*100:0)); });
+    if(modo==="valor" && d.parc){ /* valores de parcelas antigas continuam editáveis */ }
+  }
+  var st={type:"despesa", gid:g.id, id:d.id||null, isNew:isNew, tipo:d.tipo==="entrada"||tipo==="entrada"?"entrada":"gasto",
+    pag:pag, pagVals:pagVals, part:part, vals:vals, pcts:pcts, modo:modo, cat:d.cat||"Outros",
+    valor:moneyInput(d.valor), desc:d.desc||"", data:d.data||hoje(), criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null,
+    parc:d.parc||null, parcOn:false, parcBase:"total", parcNVal:"2", prox:false, padrao:false, valorOrig:d.valor};
   dsDraw(st,true);
 }
+function fmtPct(x){ x=Math.round((Number(x)||0)*100)/100; return String(x).replace(".",","); }
+function parsePct(s){ s=String(s||"").replace("%","").trim().replace(",","."); if(!s) return NaN; var n=Number(s); return isFinite(n)?n:NaN; }
 function dsRead(){
   var st=sheetState; if(!st || st.type!=="despesa") return st;
-  var v=document.getElementById("fValor"); if(v) st.valor=v.value;
-  var de=document.getElementById("fDesc"); if(de) st.desc=de.value;
-  var da=document.getElementById("fData"); if(da) st.data=da.value;
-  document.querySelectorAll("#sheet .split-row input").forEach(function(i){ st.vals[i.dataset.u]=i.value; });
+  var q=function(id){ return document.getElementById(id); };
+  if(q("fValor")) st.valor=q("fValor").value;
+  if(q("fDesc")) st.desc=q("fDesc").value;
+  if(q("fData")) st.data=q("fData").value;
+  if(q("fParcN")) st.parcNVal=q("fParcN").value;
+  if(q("fPadrao")) st.padrao=q("fPadrao").checked;
+  if(q("fProx")) st.prox=q("fProx").checked;
+  document.querySelectorAll("#sheet input[data-u]").forEach(function(i){ st.vals[i.dataset.u]=i.value; });
+  document.querySelectorAll("#sheet input[data-pct]").forEach(function(i){ st.pcts[i.dataset.pct]=i.value; });
+  document.querySelectorAll("#sheet input[data-pu]").forEach(function(i){ st.pagVals[i.dataset.pu]=i.value; });
   return st;
 }
+function dsSel(m){ return Object.keys(m).filter(function(u){ return m[u]; }); }
 function dsDraw(st,first){
   var g=C.grupos[st.gid]; if(!g){ closeSheet(); return; }
-  var ps=pessoas(g,{pagou:st.pagou,partes:Object.assign({},st.part,st.vals)}), sy=MOEDAS[g.moeda]?MOEDAS[g.moeda].sym:"R$";
-  var h='<h2 id="sheetTitle">'+(st.isNew?"Nova despesa":"Editar despesa")+'</h2>'+
+  var ent=st.tipo==="entrada";
+  var ps=pessoas(g,{pagou:null,partes:Object.assign({},st.part,st.pag)}), sy=MOEDAS[g.moeda]?MOEDAS[g.moeda].sym:"R$";
+  var pagSel=dsSel(st.pag).filter(function(u){ return ps.indexOf(u)>=0; });
+  var h='<h2 id="sheetTitle">'+(st.isNew?(ent?"Nova entrada":"Nova despesa"):(ent?"Editar entrada":"Editar despesa"))+'</h2>'+
+    (st.isNew?'<div class="seg"><button type="button" data-act="dsTipo" data-t="gasto" aria-pressed="'+(!ent)+'">Despesa</button><button type="button" data-act="dsTipo" data-t="entrada" aria-pressed="'+ent+'">Entrada</button></div>':'')+
+    (ent?'<p class="sub">Dinheiro que entrou para o grupo: reembolso, aluguel recebido, vaquinha, cashback. Quem recebeu fica devendo a parte dos outros.</p>':'')+
     '<div class="field"><label for="fValor">Valor</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(st.valor)+'"'+(first&&st.isNew?' autofocus':'')+'></div></div>'+
     '<div class="err" id="fErr"></div>'+
-    '<div class="field"><label for="fDesc">Descrição</label><input class="inp" id="fDesc" value="'+esc(st.desc)+'" placeholder="Ex.: jantar, hotel, mercado"></div>'+
-    '<div class="field"><span class="fl">Quem pagou</span><div class="chips" role="radiogroup">'+ps.map(function(u){
-      return '<button type="button" class="chip" data-act="pick" data-g="pagou" data-v="'+esc(u)+'" aria-pressed="'+(st.pagou===u)+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div></div>'+
-    '<div class="field"><span class="fl">Como dividir</span><div class="seg">'+
-      '<button type="button" data-act="gmodo" data-m="igual" aria-pressed="'+(st.modo==="igual")+'">Partes iguais</button>'+
-      '<button type="button" data-act="gmodo" data-m="valor" aria-pressed="'+(st.modo==="valor")+'">Valores diferentes</button></div>';
-  if(st.modo==="igual") h+='<p class="sub" style="margin:0 0 8px">Toque para tirar ou incluir alguém.</p><div class="chips">'+ps.map(function(u){
+    '<div class="field"><label for="fDesc">Descrição</label><input class="inp" id="fDesc" value="'+esc(st.desc)+'" placeholder="'+(ent?'Ex.: reembolso do hotel, aluguel recebido':'Ex.: jantar, hotel, mercado')+'"></div>'+
+    '<div class="field"><span class="fl">'+(ent?'Recebido por':'Pago por')+'</span><p class="sub" style="margin:0 0 8px">Marque mais de uma pessoa se a conta foi '+(ent?'recebida':'paga')+' em conjunto.</p><div class="chips">'+ps.map(function(u){
+      return '<button type="button" class="chip" data-act="dsPag" data-u="'+esc(u)+'" aria-pressed="'+(!!st.pag[u])+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div>'+
+    (pagSel.length>1 ? '<div style="margin-top:10px">'+pagSel.map(function(u){
+      return '<div class="split-row"><span class="nm">'+esc(nomeDe(g,u))+(ent?' recebeu':' pagou')+'</span><input class="inp" inputmode="decimal" data-pu="'+esc(u)+'" placeholder="0,00" value="'+esc(st.pagVals[u]||"")+'"></div>'; }).join("")+
+      '<p class="sub" id="pagPrev" style="margin:4px 0 0"></p></div>' : '')+'</div>'+
+    '<div class="field"><span class="fl">Dividido por</span><div class="seg">'+
+      [["igual","Partes iguais"],["pct","Porcentagem"],["valor","Valores"]].map(function(x){
+        return '<button type="button" data-act="gmodo" data-m="'+x[0]+'" aria-pressed="'+(st.modo===x[0])+'">'+x[1]+'</button>'; }).join("")+'</div>';
+  if(st.modo==="igual") h+='<div class="chips">'+ps.map(function(u){
       return '<button type="button" class="chip" data-act="gpart" data-u="'+esc(u)+'" aria-pressed="'+(!!st.part[u])+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div>';
+  else if(st.modo==="pct") h+=ps.map(function(u){
+      return '<div class="split-row"><span class="nm">'+esc(nomeDe(g,u))+'</span><input class="inp" inputmode="decimal" data-pct="'+esc(u)+'" placeholder="0" value="'+esc(st.pcts[u]||"")+'" aria-label="Porcentagem de '+esc(nomeDe(g,u))+'" style="width:90px"><span style="color:var(--muted);font-weight:600">%</span></div>'; }).join("")+
+      '<div class="quick" style="justify-content:flex-start;margin:4px 0 8px"><button type="button" class="chip" data-act="pctIgual">Dividir 100% igualmente</button></div>'+
+      '<label class="check" style="margin-bottom:4px"><input type="checkbox" id="fPadrao"'+(st.padrao?' checked':'')+'> Usar estas porcentagens como padrão do grupo</label>';
   else h+=ps.map(function(u){
       return '<div class="split-row"><span class="nm">'+esc(nomeDe(g,u))+'</span><input class="inp" inputmode="decimal" data-u="'+esc(u)+'" placeholder="0,00" value="'+esc(st.vals[u]||"")+'" aria-label="Parte de '+esc(nomeDe(g,u))+'"></div>'; }).join("");
-  h+='<p class="sub" id="dsPrev" style="margin:10px 0 0"></p></div>'+
-    '<div class="field"><span class="fl">Categoria</span><div class="chips" role="radiogroup">'+GCATS.map(function(c){
-      return '<button type="button" class="chip" data-act="pick" data-g="cat" data-v="'+esc(c.nome)+'" aria-pressed="'+(st.cat===c.nome)+'"><span class="dot" style="background:'+c.cor+'"></span>'+esc(c.nome)+'</button>'; }).join("")+'</div></div>'+
-    '<div class="field"><label for="fData">Data</label><input class="inp" type="date" id="fData" value="'+esc(st.data)+'"></div>'+
-    '<div class="actions">'+(st.isNew?'':'<button class="btn danger" data-act="delDespesa">Excluir</button>')+'<button class="btn" data-act="salvarDespesa">'+(st.isNew?"Salvar despesa":"Salvar alterações")+'</button></div>';
+  h+='<p class="sub" id="dsPrev" style="margin:10px 0 0"></p></div>';
+  if(st.isNew) h+=parcCampos(true);
+  else if(st.parc) h+='<div class="note-box">Parcela <b>'+st.parc.i+' de '+st.parc.n+'</b>.</div>'+
+    (st.parc.i<st.parc.n?'<label class="check"><input type="checkbox" id="fProx"'+(st.prox?' checked':'')+'> Aplicar as mudanças também às parcelas seguintes ('+(st.parc.n-st.parc.i)+')</label>':'');
+  if(!ent) h+='<div class="field"><span class="fl">Categoria</span><div class="chips" role="radiogroup">'+GCATS.map(function(c){
+      return '<button type="button" class="chip" data-act="pick" data-g="cat" data-v="'+esc(c.nome)+'" aria-pressed="'+(st.cat===c.nome)+'"><span class="dot" style="background:'+c.cor+'"></span>'+esc(c.nome)+'</button>'; }).join("")+'</div></div>';
+  h+='<div class="field"><label for="fData">Data'+(st.isNew?' (da 1ª parcela, se parcelar)':'')+'</label><input class="inp" type="date" id="fData" value="'+esc(st.data)+'"></div>'+
+    '<div class="actions">'+(st.isNew?'':'<button class="btn danger" data-act="delDespesa">Excluir</button>')+'<button class="btn" data-act="salvarDespesa">'+(st.isNew?"Salvar":"Salvar alterações")+'</button></div>';
   if(first) openSheet(h,st);
   else { var sh=document.getElementById("sheet"), top=sh.scrollTop; sh.innerHTML='<div class="grab"></div>'+h; sh.scrollTop=top; }
+  if(st.isNew && st.parcOn){
+    document.getElementById("parcBox").hidden=false;
+    document.querySelectorAll('#sheet [data-act="parcModo"]').forEach(function(b){ b.setAttribute("aria-pressed",String(b.dataset.on==="1")); });
+    document.querySelectorAll('#sheet [data-act="parcBase"]').forEach(function(b){ b.setAttribute("aria-pressed",String(b.dataset.b===st.parcBase)); });
+    document.getElementById("fParcN").value=st.parcNVal;
+  }
   dsPrev();
+}
+/* calcula pesos de quem pagou e de como dividir; devolve {erro} ou {pagosW, partesW, pcts} */
+function dsPesos(st,g,v){
+  var ps=pessoas(g,{pagou:null,partes:Object.assign({},st.part,st.pag)});
+  var ent=st.tipo==="entrada", pagSel=dsSel(st.pag).filter(function(u){ return ps.indexOf(u)>=0; }), pagosW={}, partesW={}, pcts=null;
+  if(!pagSel.length) return {erro:"Marque quem "+(ent?"recebeu":"pagou")+"."};
+  if(pagSel.length===1) pagosW[pagSel[0]]=1;
+  else {
+    var sp=0;
+    for(var i=0;i<pagSel.length;i++){
+      var x=parseMoney(st.pagVals[pagSel[i]]);
+      if(!(x>0)) return {erro:"Digite quanto "+nomeDe(g,pagSel[i]).replace(/^Você$/,"você")+(ent?" recebeu.":" pagou."), soma:true};
+      pagosW[pagSel[i]]=Math.round(x*100); sp+=x;
+    }
+    sp=Math.round(sp*100)/100;
+    if(v>0 && Math.abs(sp-v)>0.004) return {erro:"Quem "+(ent?"recebeu":"pagou")+" soma "+gm(sp,g)+", mas o valor é "+gm(v,g)+"."};
+  }
+  if(st.modo==="igual"){
+    ps.forEach(function(u){ if(st.part[u]) partesW[u]=1; });
+    if(!Object.keys(partesW).length) return {erro:"Escolha pelo menos uma pessoa para dividir."};
+  } else if(st.modo==="pct"){
+    var tot=0; pcts={};
+    for(var j=0;j<ps.length;j++){
+      var raw=String(st.pcts[ps[j]]||"").trim(); if(!raw) continue;
+      var p=parsePct(raw);
+      if(isNaN(p) || p<0) return {erro:"Confira a porcentagem de "+nomeDe(g,ps[j]).replace(/^Você$/,"você")+"."};
+      if(p>0){ partesW[ps[j]]=p; pcts[ps[j]]=p; tot+=p; }
+    }
+    tot=Math.round(tot*100)/100;
+    if(Math.abs(tot-100)>0.01) return {erro:"As porcentagens somam "+fmtPct(tot)+"%. Precisam somar 100%."};
+  } else {
+    var sv=0;
+    for(var k=0;k<ps.length;k++){
+      var r=String(st.vals[ps[k]]||"").trim(); if(!r) continue;
+      var y=parseMoney(r);
+      if(isNaN(y) || y<0) return {erro:"Confira o valor de "+nomeDe(g,ps[k]).replace(/^Você$/,"você")+"."};
+      if(y>0){ partesW[ps[k]]=Math.round(y*100); sv+=y; }
+    }
+    sv=Math.round(sv*100)/100;
+    if(!Object.keys(partesW).length) return {erro:"Digite quanto cabe a cada pessoa."};
+    if(v>0 && Math.abs(sv-v)>0.004) return {erro:"As partes somam "+gm(sv,g)+", mas o valor é "+gm(v,g)+". Ajuste para bater."};
+  }
+  return {pagosW:pagosW, partesW:partesW, pcts:pcts, ordem:ps};
 }
 function dsPrev(){
   var st=dsRead(), el=document.getElementById("dsPrev"); if(!el) return;
   var g=C.grupos[st.gid]; if(!g) return;
-  var v=parseMoney(st.valor);
-  if(st.modo==="igual"){
-    var n=Object.keys(st.part).filter(function(u){ return st.part[u]; }).length;
-    el.textContent = !n ? "Escolha quem divide esta despesa." : (v>0 ? gm(v/n,g)+" para cada uma das "+n+(n===1?" pessoa":" pessoas") : "Dividido igualmente entre "+n+(n===1?" pessoa":" pessoas"));
-  } else {
-    var soma=0; Object.keys(st.vals).forEach(function(u){ var x=parseMoney(st.vals[u]); if(x>0) soma+=x; });
-    soma=Math.round(soma*100)/100;
-    var dif=Math.round(((v>0?v:0)-soma)*100)/100;
-    el.textContent = "Partes somam "+gm(soma,g)+(v>0 ? (dif>0.004?" · faltam "+gm(dif,g) : dif<-0.004?" · passou "+gm(-dif,g)+" do total" : " · confere com o total") : "");
+  var v=parseMoney(st.valor), ps=pessoas(g,{pagou:null,partes:Object.assign({},st.part,st.pag)});
+  var pp=document.getElementById("pagPrev");
+  if(pp){
+    var sp=0; dsSel(st.pag).forEach(function(u){ var x=parseMoney(st.pagVals[u]); if(x>0) sp+=x; });
+    sp=Math.round(sp*100)/100; var dif=Math.round(((v>0?v:0)-sp)*100)/100;
+    pp.textContent="Somam "+gm(sp,g)+(v>0?(dif>0.004?" · faltam "+gm(dif,g):dif<-0.004?" · passou "+gm(-dif,g):" · confere com o total"):"");
   }
+  if(st.modo==="igual"){
+    var n=ps.filter(function(u){ return st.part[u]; }).length;
+    el.textContent = !n ? "Escolha quem divide." : (v>0 ? gm(v/n,g)+" para cada uma das "+n+(n===1?" pessoa":" pessoas") : "Dividido igualmente entre "+n+(n===1?" pessoa":" pessoas"));
+  } else if(st.modo==="pct"){
+    var tot=0, partes=[];
+    ps.forEach(function(u){ var p=parsePct(st.pcts[u]); if(p>0){ tot+=p; if(v>0) partes.push(nomeDe(g,u)+" "+gm(v*p/100,g)); } });
+    tot=Math.round(tot*100)/100;
+    el.textContent="Total: "+fmtPct(tot)+"%"+(Math.abs(tot-100)<=0.01?" ✓":" · "+(tot<100?"faltam "+fmtPct(100-tot):"passou "+fmtPct(tot-100))+"%")+(partes.length?" · "+partes.join(", "):"");
+  } else {
+    var soma=0; ps.forEach(function(u){ var x=parseMoney(st.vals[u]); if(x>0) soma+=x; });
+    soma=Math.round(soma*100)/100;
+    var df=Math.round(((v>0?v:0)-soma)*100)/100;
+    el.textContent = "Partes somam "+gm(soma,g)+(v>0 ? (df>0.004?" · faltam "+gm(df,g) : df<-0.004?" · passou "+gm(-df,g)+" do total" : " · confere com o total") : "");
+  }
+  if(st.parcOn) parcPrev(g.moeda);
+}
+function montarLanc(st,g,cents,pz,base){
+  var pagos=distribuir(cents,pz.pagosW,pz.ordem), partes=distribuir(cents,pz.partesW,pz.ordem), me=C.user.uid;
+  var o=Object.assign({}, base||{}, {tipo:st.tipo, valor:cents/100, desc:st.desc.trim(), pagou:maiorDe(pagos), pagos:pagos, partes:partes, modo:st.modo,
+    cat:st.tipo==="entrada"?"":st.cat, editadoPor:me, editadoEm:Date.now()});
+  if(pz.pcts) o.pcts=pz.pcts; else delete o.pcts;
+  return o;
 }
 function salvarDespesa(){
   var st=dsRead(), g=C.grupos[st.gid]; if(!g) return closeSheet();
   var v=parseMoney(st.valor);
   if(!(v>0)) return showErr("Digite um valor maior que zero, por exemplo 120,00.","fValor");
-  var partes={};
-  if(st.modo==="igual"){
-    var us=pessoas(g,{pagou:st.pagou,partes:st.part}).filter(function(u){ return st.part[u]; });
-    if(!us.length) return showErr("Escolha pelo menos uma pessoa para dividir.");
-    var cents=Math.round(v*100), base=Math.floor(cents/us.length), resto=cents-base*us.length;
-    us.forEach(function(u,i){ partes[u]=(base+(i<resto?1:0))/100; });
-  } else {
-    var soma=0, ruim=null;
-    Object.keys(st.vals).forEach(function(u){
-      var raw=String(st.vals[u]||"").trim(); if(!raw) return;
-      var x=parseMoney(raw);
-      if(isNaN(x) || x<0){ ruim=u; return; }
-      if(x>0){ partes[u]=x; soma+=x; }
-    });
-    if(ruim) return showErr("Confira o valor de "+nomeDe(g,ruim)+".");
-    if(!Object.keys(partes).length) return showErr("Digite quanto cabe a cada pessoa.");
-    soma=Math.round(soma*100)/100;
-    if(Math.abs(soma-v)>0.004) return showErr("As partes somam "+gm(soma,g)+", mas a despesa é de "+gm(v,g)+". Ajuste para bater.");
+  var pz=dsPesos(st,g,v); if(pz.erro) return showErr(pz.erro);
+  var me=C.user.uid, col=function(id){ return FB.doc(C.db,"grupos",g.id,"despesas",id); };
+  if(pz.pcts && st.padrao) salvarNuvem(FB.updateDoc(grupoRef(g.id),{padrao:{modo:"pct",pcts:pz.pcts}}));
+  if(!st.isNew){
+    var base={criadoPor:st.criadoPor||me, criadoEm:st.criadoEm||Date.now(), data:st.data||hoje()};
+    if(st.parc) base.parc=st.parc;
+    salvarNuvem(FB.setDoc(col(st.id), montarLanc(st,g,Math.round(v*100),pz,base)));
+    var n=0;
+    if(st.prox && st.parc){
+      var valorMudou = Math.abs(v-(Number(st.valorOrig)||0))>0.004;
+      (C.despesas[g.id]||[]).forEach(function(d){
+        if(!d.parc || d.parc.id!==st.parc.id || d.parc.i<=st.parc.i) return;
+        var c=valorMudou?Math.round(v*100):Math.round((Number(d.valor)||0)*100);
+        var o=montarLanc(st,g,c,pz,{criadoPor:d.criadoPor||me, criadoEm:d.criadoEm||Date.now(), data:d.data, parc:d.parc});
+        salvarNuvem(FB.setDoc(col(d.id),o)); n++;
+      });
+    }
+    closeSheet(); toast(n?"Esta e mais "+n+(n===1?" parcela atualizadas":" parcelas atualizadas"):"Lançamento atualizado");
+    return;
   }
-  var me=C.user.uid, id=st.id||uid();
-  var obj={tipo:"gasto", valor:v, desc:st.desc.trim(), pagou:st.pagou, partes:partes, modo:st.modo, cat:st.cat, data:st.data||hoje(),
-    criadoPor:st.criadoPor||me, criadoEm:st.criadoEm||Date.now(), editadoPor:me, editadoEm:Date.now()};
-  salvarNuvem(FB.setDoc(FB.doc(C.db,"grupos",g.id,"despesas",id),obj));
-  closeSheet(); toast(st.isNew?"Despesa salva":"Despesa atualizada");
+  var total=Math.round(v*100), qtd=1;
+  if(st.parcOn){ qtd=parcN(); if(!(qtd>=2 && qtd<=72)) return showErr("Digite de 2 a 72 parcelas.","fParcN"); }
+  var vs = qtd>1 ? parcValores(total,qtd,st.parcBase) : [total], pid=uid();
+  var d0=st.data||hoje(), y0=+d0.slice(0,4), m0=+d0.slice(5,7)-1;
+  vs.forEach(function(c,i){
+    var ym=somaMeses(y0,m0,i);
+    var base={criadoPor:me, criadoEm:Date.now()+i, data:dataNoMes(d0,ym.y,ym.m)};
+    if(qtd>1) base.parc={id:pid,i:i+1,n:qtd};
+    salvarNuvem(FB.setDoc(col(uid()), montarLanc(st,g,c,pz,base)));
+  });
+  closeSheet();
+  toast(qtd>1 ? qtd+" parcelas lançadas" : (st.tipo==="entrada"?"Entrada salva":"Despesa salva"));
 }
 function acertoSheet(g,d,sug){
   var me=C.user.uid, isNew=!d; d=d||{};
+  var pg=d.id?pagosDe(d):null;
   var para = d.partes ? Object.keys(d.partes)[0] : (sug&&sug.para) || ((g.membros||[]).filter(function(u){ return u!==me; })[0]||"");
-  var st={type:"acerto", gid:g.id, id:d.id||null, isNew:isNew, de:d.pagou||(sug&&sug.de)||me, para:para, criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null};
-  var ps=pessoas(g,d.id?d:null), sy=MOEDAS[g.moeda]?MOEDAS[g.moeda].sym:"R$";
+  var de = pg ? Object.keys(pg)[0] : (sug&&sug.de) || me;
+  var st={type:"acerto", gid:g.id, id:d.id||null, isNew:isNew, de:de, para:para, criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null};
+  var ps=pessoas(g,d.id?{pagou:de,partes:d.partes}:null), sy=MOEDAS[g.moeda]?MOEDAS[g.moeda].sym:"R$";
   function chips(campo,sel){ return '<div class="chips" role="radiogroup">'+ps.map(function(u){
     return '<button type="button" class="chip" data-act="pick" data-g="'+campo+'" data-v="'+esc(u)+'" aria-pressed="'+(sel===u)+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div>'; }
   openSheet('<h2 id="sheetTitle">'+(isNew?"Registrar pagamento":"Editar pagamento")+'</h2>'+
-    '<p class="sub">Use quando alguém devolve dinheiro a outra pessoa do grupo, por Pix ou em dinheiro.</p>'+
-    '<div class="field"><label for="fValor">Valor</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(moneyInput(d.valor||(sug&&sug.v)))+'"'+(isNew&&!sug?' autofocus':'')+'></div></div>'+
+    (sug ? '<div class="note-box">'+esc(nomeDe(g,sug.de))+' deve '+gm(sug.v,g)+' a '+esc(nomeDe(g,sug.para).replace(/^Você$/,"você"))+'. Se foi pago só uma parte, troque o valor abaixo pelo que foi pago.</div>'
+      : '<p class="sub">Use quando alguém devolve dinheiro a outra pessoa do grupo, por Pix ou em dinheiro. Pode ser o valor todo ou só uma parte.</p>')+
+    '<div class="field"><label for="fValor">Valor pago</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(moneyInput(d.valor||(sug&&sug.v)))+'"'+(isNew&&!sug?' autofocus':'')+'></div></div>'+
     '<div class="err" id="fErr"></div>'+
     '<div class="field"><span class="fl">Quem pagou</span>'+chips("de",st.de)+'</div>'+
     '<div class="field"><span class="fl">Para quem</span>'+chips("para",st.para)+'</div>'+
@@ -1423,8 +1703,8 @@ function salvarAcerto(){
   if(!(v>0)) return showErr("Digite um valor maior que zero.","fValor");
   if(!st.para) return showErr("Escolha para quem foi o pagamento.");
   if(st.de===st.para) return showErr("Quem pagou e quem recebeu precisam ser pessoas diferentes.");
-  var me=C.user.uid, partes={}; partes[st.para]=v;
-  var obj={tipo:"acerto", valor:v, desc:"", pagou:st.de, partes:partes, modo:"valor", cat:"", data:document.getElementById("fData").value||hoje(),
+  var me=C.user.uid, partes={}, pagos={}; partes[st.para]=v; pagos[st.de]=v;
+  var obj={tipo:"acerto", valor:v, desc:"", pagou:st.de, pagos:pagos, partes:partes, modo:"valor", cat:"", data:document.getElementById("fData").value||hoje(),
     criadoPor:st.criadoPor||me, criadoEm:st.criadoEm||Date.now(), editadoPor:me, editadoEm:Date.now()};
   salvarNuvem(FB.setDoc(FB.doc(C.db,"grupos",g.id,"despesas",st.id||uid()),obj));
   closeSheet(); toast(st.isNew?"Pagamento registrado":"Pagamento atualizado");
@@ -1432,10 +1712,17 @@ function salvarAcerto(){
 function delDespesa(){
   var st=sheetState, g=C.grupos[st.gid]; if(!g || !st.id) return;
   var d=(C.despesas[g.id]||[]).filter(function(x){ return x.id===st.id; })[0];
+  if(d && d.parc && d.parc.n>1){ parcDelSheet(d.parc,"grupo"); return; }
   var ref=FB.doc(C.db,"grupos",g.id,"despesas",st.id);
   salvarNuvem(FB.deleteDoc(ref));
   closeSheet();
-  toast(st.type==="acerto"?"Pagamento excluído":"Despesa excluída", d ? function(){ var c=Object.assign({},d); delete c.id; salvarNuvem(FB.setDoc(ref,c)); } : null);
+  toast(st.type==="acerto"?"Pagamento excluído":"Lançamento excluído", d ? function(){ var c=Object.assign({},d); delete c.id; salvarNuvem(FB.setDoc(ref,c)); } : null);
+}
+function delParcGrupo(modo){
+  var st=sheetState, g=C.grupos[st.gid]; if(!g) return closeSheet();
+  var alvo=(C.despesas[g.id]||[]).filter(function(x){ return parcAlvo(x,st.parc,modo); });
+  alvo.forEach(function(x){ salvarNuvem(FB.deleteDoc(FB.doc(C.db,"grupos",g.id,"despesas",x.id))); });
+  closeSheet(); toast(alvo.length===1?"Parcela excluída":alvo.length+" parcelas excluídas");
 }
 function compartilhar(copiar){
   var g=C.grupos[ui.grupo]; if(!g) return;
@@ -1585,7 +1872,25 @@ document.addEventListener("click",function(ev){
     case "abrirGrupo": ui.grupo=t.dataset.id; ui.gtab="despesas"; render(); window.scrollTo({top:0}); break;
     case "voltarGrupos": ui.grupo=null; render(); window.scrollTo({top:0}); break;
     case "gtab": ui.gtab=t.dataset.t; render(); break;
-    case "novaDespesa": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null); break;
+    case "novaDespesa": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null,"gasto"); break;
+    case "novaEntradaG": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null,"entrada"); break;
+    case "dsTipo": var stt=dsRead(); stt.tipo=t.dataset.t; dsDraw(stt,false); break;
+    case "dsPag": var spg=dsRead(); spg.pag[t.dataset.u]=!spg.pag[t.dataset.u]; dsDraw(spg,false); break;
+    case "pctIgual":
+      var spc=dsRead(), gg2=C.grupos[spc.gid], ps2=pessoas(gg2,{pagou:null,partes:Object.assign({},spc.part,spc.pag)});
+      var dz=distribuir(10000, ps2.reduce(function(o,u){ o[u]=1; return o; },{}), ps2);
+      ps2.forEach(function(u){ spc.pcts[u]=fmtPct(dz[u]||0); }); dsDraw(spc,false); break;
+    case "padraoIgual": if(C.grupos[ui.grupo]) salvarNuvem(FB.updateDoc(grupoRef(ui.grupo),{padrao:FB.deleteField()}).then(function(){ toast("Divisão padrão: partes iguais"); })); break;
+    case "parcModo":
+      sheetState.parcOn = t.dataset.on==="1";
+      t.parentNode.querySelectorAll("button").forEach(function(b){ b.setAttribute("aria-pressed",String(b===t)); });
+      document.getElementById("parcBox").hidden=!sheetState.parcOn;
+      parcPrev(sheetState.gid && C.grupos[sheetState.gid] ? C.grupos[sheetState.gid].moeda : null); break;
+    case "parcBase":
+      sheetState.parcBase=t.dataset.b;
+      t.parentNode.querySelectorAll(".chip").forEach(function(b){ b.setAttribute("aria-pressed",String(b===t)); });
+      parcPrev(sheetState.gid && C.grupos[sheetState.gid] ? C.grupos[sheetState.gid].moeda : null); break;
+    case "delParc": if(sheetState.onde==="grupo") delParcGrupo(t.dataset.m); else delParcPessoal(t.dataset.m); break;
     case "editDespesa":
       var gg=C.grupos[ui.grupo], dd=gg && (C.despesas[gg.id]||[]).filter(function(x){ return x.id===t.dataset.id; })[0];
       if(dd) (dd.tipo==="acerto" ? acertoSheet(gg,dd) : despesaSheet(gg,dd)); break;
@@ -1621,11 +1926,17 @@ document.addEventListener("keydown",function(ev){
 
 document.addEventListener("input",function(ev){
   if(sheetState && sheetState.type==="despesa" && ev.target.closest("#sheet")) dsPrev();
+  else if(sheetState && sheetState.parcOn && ev.target.closest("#sheet")) parcPrev(null);
   if(sheetState && sheetState.type==="lista" && ev.target.matches("#sheet .lrow input")){
     var o=document.querySelector('#lsPadrao option[value="'+ev.target.dataset.i+'"]'); if(o) o.textContent=ev.target.value||"(sem nome)";
   }
 });
 document.addEventListener("change",function(ev){
+  if(ev.target.id==="gSimpl" && C.grupos[ui.grupo]){
+    var on=ev.target.checked; C.grupos[ui.grupo].simplificar=on; render();
+    salvarNuvem(FB.updateDoc(grupoRef(ui.grupo),{simplificar:on}));
+  }
+  if(ev.target.id==="fData" && sheetState && sheetState.parcOn) parcPrev(sheetState.gid&&C.grupos[sheetState.gid]?C.grupos[sheetState.gid].moeda:null);
   if(ev.target.id==="lsPadrao" && sheetState) sheetState.pIdx=+ev.target.value;
   if(ev.target.id==="restoreInput" && ev.target.files[0]){ restore(ev.target.files[0]); ev.target.value=""; }
 });
