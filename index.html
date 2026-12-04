@@ -1083,6 +1083,11 @@ function iniciarNuvem(){
     try{ C.db=FB.initializeFirestore(app,{localCache:FB.persistentLocalCache({tabManager:FB.persistentMultipleTabManager()})}); }
     catch(e){ C.db=FB.initializeFirestore(app,{}); }
     FB.onAuthStateChanged(C.auth, mudouUsuario);
+    var voltouDoGoogle=false; try{ voltouDoGoogle=sessionStorage.getItem(LS_KEY+":googleRedirect")==="1"; sessionStorage.removeItem(LS_KEY+":googleRedirect"); }catch(e){}
+    if(voltouDoGoogle && FB.getRedirectResult){
+      FB.getRedirectResult(C.auth).then(function(r){ if(!r && !C.auth.currentUser) toast("O login com Google não foi concluído. Tente de novo ou entre com e-mail e senha."); })
+        .catch(function(e){ var m=authErro(e); if(m) setTimeout(function(){ contaSheet(); showErr(m); },300); });
+    }
   }).catch(function(e){ console.warn(e); C.estado="falhou"; statusNuvem(); if(ui.tab==="grupos") render(); });
 }
 function pararTudo(){
@@ -1166,9 +1171,29 @@ function criarConta(){
     return FB.updateProfile(cred.user,{displayName:d.nome}).then(function(){ C.user=C.auth.currentUser||cred.user; render(); });
   }).catch(function(e){ ocupado(false); showErr(authErro(e)); });
 }
+function appInstalado(){
+  return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone===true;
+}
+function googleRedirect(){
+  try{ sessionStorage.setItem(LS_KEY+":googleRedirect","1"); }catch(e){}
+  return FB.signInWithRedirect(C.auth,new FB.GoogleAuthProvider());
+}
 function entrarGoogle(){
   showErr(""); ocupado(true);
-  FB.signInWithPopup(C.auth,new FB.GoogleAuthProvider()).catch(function(e){ ocupado(false); showErr(authErro(e)); });
+  // No app instalado a janela do Google costuma não abrir: vai direto para a página do Google e volta.
+  if(appInstalado() && FB.signInWithRedirect){
+    googleRedirect().catch(function(e){ ocupado(false); showErr(authErro(e)); });
+    return;
+  }
+  FB.signInWithPopup(C.auth,new FB.GoogleAuthProvider()).catch(function(e){
+    var c=(e&&e.code)||"";
+    if(FB.signInWithRedirect && (c==="auth/popup-blocked" || c==="auth/operation-not-supported-in-this-environment" || c==="auth/web-storage-unsupported")){
+      showErr("Abrindo a página do Google…");
+      googleRedirect().catch(function(e2){ ocupado(false); showErr(authErro(e2)); });
+      return;
+    }
+    ocupado(false); showErr(authErro(e));
+  });
 }
 function esqueci(){
   var d=lerConta();
