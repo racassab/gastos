@@ -1391,7 +1391,10 @@ function viewGrupo(g){
     if(d.tipo==="entrada"){ ent+=Number(d.valor)||0; return; }
     total+=Number(d.valor)||0; minha+=Number((d.partes||{})[me])||0;
   });
-  var h='<button class="back" data-act="voltarGrupos">‹ Todos os grupos</button><h2>'+esc(g.nome)+'</h2><p class="sub">'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</p>'+
+  var h='<button class="back" data-act="voltarGrupos">‹ Todos os grupos</button>'+
+    '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px"><div style="min-width:0"><h2>'+esc(g.nome)+'</h2><p class="sub">'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</p></div>'+
+    '<div style="display:flex;gap:6px;flex:0 0 auto"><button class="btn sec2 mini" data-act="compartilhar" aria-label="Convidar pessoas para o grupo">Convidar</button>'+
+    '<button class="btn sec2 mini" data-act="copiarLink" aria-label="Copiar link de convite">Copiar link</button></div></div>'+
     '<section class="band in">'+guilloche()+'<div class="lbl">'+(meu>0.004?"Você tem a receber":meu<-0.004?"Você deve":"Seu saldo no grupo")+'</div>'+
     '<div class="big">'+gm(Math.abs(meu),g)+'</div><div class="split"><div><b>'+gm(total,g)+'</b><span>Gasto pelo grupo</span></div><div><b>'+gm(minha,g)+'</b><span>Sua parte dos gastos</span></div></div>'+
     (ent>0 ? '<div class="note">Entradas do grupo: '+gm(ent,g)+'</div>' : '')+
@@ -1406,7 +1409,7 @@ function viewDespesas(g){
   var ds=despesasOrdenadas(g), me=C.user.uid;
   if(!ds.length) return '<div class="empty"><p>Nenhum lançamento ainda.'+((g.membros||[]).length<2?' Convide as pessoas do grupo e comece a lançar.':'')+'</p><div class="stack">'+
     '<button class="btn" data-act="novaDespesa">Lançar despesa</button><button class="btn sec2" data-act="novaEntradaG">Lançar entrada</button>'+
-    ((g.membros||[]).length<2?'<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button>':'')+'</div></div>';
+    '<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button></div></div>';
   var grupos=[], last=null;
   ds.forEach(function(d){ var k=d.data||""; if(k!==last){ grupos.push({d:k,items:[]}); last=k; } grupos[grupos.length-1].items.push(d); });
   return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button><button class="chip" data-act="gcatEdit">Editar categorias</button></div>'+
