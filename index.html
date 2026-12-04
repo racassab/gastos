@@ -551,7 +551,7 @@ function viewAno(){
   var lbTxt = lb ? "Último backup em "+new Date(lb).toLocaleDateString("pt-BR")+"." : "Você ainda não fez nenhum backup.";
   var tools='<div class="sec"><h3>Moeda</h3><p class="sub">Muda o símbolo usado em todo o app. Os valores já registrados não são convertidos: R$ 100 passa a aparecer como US$ 100.</p><div class="chips" role="radiogroup" aria-label="Moeda">'+
     Object.keys(MOEDAS).map(function(c){ return '<button class="chip" role="radio" data-act="moeda" data-c="'+c+'" aria-pressed="'+(moeda()===c)+'" aria-checked="'+(moeda()===c)+'"><b>'+MOEDAS[c].sym+'</b> '+MOEDAS[c].nome+'</button>'; }).join("")+'</div></div>'+
-    '<div class="sec"><h3>Importar extrato</h3><p class="sub">Suba o extrato do banco (OFX ou CSV) e as entradas e saídas entram nos meses certos, já com categoria e forma de pagamento sugeridas.</p><div class="tools"><button class="btn sec2" data-act="exImport">Importar extrato do banco</button></div></div>'+
+    '<div class="sec"><h3>Importar extrato</h3><p class="sub">Suba o extrato do banco (OFX, Excel ou CSV) e as entradas e saídas entram nos meses certos, já com categoria e forma de pagamento sugeridas.</p><div class="tools"><button class="btn sec2" data-act="exImport">Importar extrato do banco</button></div></div>'+
     '<div class="sec"><h3>Exportar</h3><p class="sub">Todos os lançamentos de '+ui.year+' numa planilha CSV que abre no Excel.</p><div class="tools"><button class="btn sec2" data-act="export">Exportar CSV de '+ui.year+'</button></div></div>'+
     '<div class="sec"><h3>Backup</h3><p class="sub">'+(C.user ? 'Seus lançamentos estão guardados na sua conta ('+esc(C.user.email||meuNome())+') e aparecem em todo aparelho em que você entrar. Se quiser, guarde também uma cópia em arquivo. ' : 'Os dados ficam só neste aparelho. Guarde um backup de vez em quando (no Drive, no e-mail) para não perder nada se trocar de celular.'+(NUVEM_OK?' Ou entre numa conta para sincronizar automaticamente. ':' '))+lbTxt+'</p>'+
     '<div class="tools"><button class="btn sec2" data-act="backup">Fazer backup</button><button class="btn sec2" data-act="restore">Restaurar backup</button></div>'+
@@ -868,6 +868,7 @@ function exDecodificar(buf){
   catch(e){ try{ return new TextDecoder("windows-1252").decode(buf); }catch(e2){ return new TextDecoder().decode(buf); } }
 }
 function exNum(s){
+  if(typeof s==="number") return isFinite(s) ? Math.round(s*100)/100 : NaN;
   s=String(s==null?"":s).trim(); if(!s) return NaN;
   var neg=/^\(.*\)$/.test(s) || /-/.test(s.replace(/[eE]-/,""));
   s=s.replace(/[^\d,.]/g,"");
@@ -878,6 +879,7 @@ function exNum(s){
   return Math.round((neg?-n:n)*100)/100;
 }
 function exData(s){
+  if(s instanceof Date){ if(isNaN(s)) return ""; var d=new Date(s.getTime()+12*3600e3); return d.getUTCFullYear()+"-"+pad2(d.getUTCMonth()+1)+"-"+pad2(d.getUTCDate()); }
   s=String(s||"").trim(); var m;
   if((m=s.match(/^(\d{4})(\d{2})(\d{2})/))) return m[1]+"-"+m[2]+"-"+m[3];
   if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1]+"-"+pad2(+m[2])+"-"+pad2(+m[3]);
@@ -900,25 +902,53 @@ function exOFX(txt){
   });
   return {linhas:out, cartao:cartao};
 }
-function exCSV(txt){
-  var rows=swCSV(txt); if(rows.length<2) return null;
-  var h=rows[0].map(function(c){ return String(c).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").trim(); });
-  function col(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; }
-  var iData=col(/^(data|date|dt)/), iDesc=col(/descri|title|histori|lancamento|estabelec|memo|detalhe|titulo/);
-  var iVal=col(/^(valor|amount|value|quantia)/), iCred=col(/credit|entrada/), iDeb=col(/debit|saida/);
-  if(iData<0 || iDesc<0 || (iVal<0 && iCred<0 && iDeb<0)) return null;
-  var cartao = h.join(",")==="date,title,amount" || h.join(",")==="date,category,title,amount";
+function exCSV(txt){ return exTabela(swCSV(txt)); }
+/* tabela (de CSV ou planilha): acha a linha de títulos nas primeiras linhas, mesmo com dados do banco antes dela */
+function exTabela(rows){
+  rows=(rows||[]).filter(function(r){ return r && r.some(function(c){ return String(c==null?"":c).trim(); }); });
+  if(rows.length<2) return null;
+  var norm=function(c){ return String(c==null?"":c).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(); };
+  var hi=-1, h, iData, iDesc, iVal, iCred, iDeb, iTipo;
+  for(var r=0; r<Math.min(rows.length,40) && hi<0; r++){
+    h=rows[r].map(norm);
+    var col=function(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; };
+    iData=col(/^(data|date|dt)\b/); iDesc=col(/descri|title|histori|lancamento|estabelec|memo|detalhe|titulo|^nome/);
+    iVal=col(/^(valor|amount|value|quantia|montante)/); iCred=col(/credito|^credit|entrada/); iDeb=col(/debito|^debit|saida/);
+    iTipo=col(/^(tipo|d\/c|c\/d|dc|cd|natureza|operacao)$/);
+    if(iDesc===iData) iDesc=col(/descri|title|histori|estabelec|memo|detalhe|titulo|^nome/);
+    if(iData>=0 && iDesc>=0 && (iVal>=0 || iCred>=0 || iDeb>=0)) hi=r;
+  }
+  if(hi<0) return null;
+  var cab=h.join(","), cartao = cab==="date,title,amount" || cab==="date,category,title,amount";
   var out=[];
-  rows.slice(1).forEach(function(r){
+  rows.slice(hi+1).forEach(function(rw){
     var v;
-    if(iVal>=0) v=exNum(r[iVal]);
-    else { var cr=exNum(r[iCred]), db=exNum(r[iDeb]); v=(cr>0?cr:0)-(Math.abs(db)>0?Math.abs(db):0); }
+    if(iVal>=0) v=exNum(rw[iVal]);
+    else { var cr=exNum(rw[iCred]), db=exNum(rw[iDeb]); v=(cr>0?cr:0)-(Math.abs(db)>0?Math.abs(db):0); }
     if(isNaN(v) || !v) return;
+    if(iTipo>=0 && v>0 && /^(d|deb|saida)/i.test(norm(rw[iTipo]))) v=-v;
     if(cartao) v=-v;   // na fatura do Nubank, compras vêm positivas
-    var d=exData(r[iData]); if(!d) return;
-    out.push({data:d, desc:String(r[iDesc]||"").trim(), valor:v, tipo:""});
+    var d=exData(rw[iData]); if(!d) return;
+    var desc=String(rw[iDesc]==null?"":rw[iDesc]).trim(); if(!desc) return;
+    out.push({data:d, desc:desc, valor:v, tipo:""});
   });
   return {linhas:out, cartao:cartao};
+}
+function exPlanilha(buf){
+  return carregarScript("xlsx.js?v=1","XLSX").then(function(){
+    var wb=window.XLSX.read(new Uint8Array(buf),{type:"array", cellDates:true});
+    var melhor=null;
+    wb.SheetNames.forEach(function(n){
+      var rows=window.XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1, raw:true, defval:""});
+      var t=exTabela(rows);
+      if(t && (!melhor || t.linhas.length>melhor.linhas.length)) melhor=t;
+    });
+    return melhor;
+  });
+}
+function carregarScript(src,global){
+  if(window[global]) return Promise.resolve();
+  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src=src; sc.onload=ok; sc.onerror=function(){ falha({code:"rede"}); }; document.head.appendChild(sc); });
 }
 function exNorm(s){ return String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\d+/g," ").replace(/[^a-z ]/g," ").replace(/\s+/g," ").trim(); }
 function exAchar(kind,candidatos){
@@ -967,18 +997,35 @@ function exHistorico(){
 function exSheet(){
   openSheet('<h2 id="sheetTitle">Importar extrato do banco</h2>'+
     '<p class="sub">As saídas viram gastos e as entradas viram entradas, cada uma no mês da sua data. O app sugere a categoria e a forma de pagamento pela descrição do banco, e você confere antes de salvar.</p>'+
-    '<div class="note-box"><b>Como baixar:</b> no app ou site do banco, procure <b>Extrato → Exportar</b> e escolha <b>OFX</b> (às vezes chamado "Money" ou "Quicken"). '+
-    'No Nubank, também serve o CSV (Extrato da conta ou Fatura do cartão, enviados por e-mail). Arquivos em PDF não funcionam.</div>'+
-    '<input type="file" id="exFile" accept=".ofx,.qfx,.csv,.txt,application/x-ofx,text/csv" hidden>'+
+    '<div class="note-box"><b>Como baixar:</b> no app ou site do banco, procure <b>Extrato → Exportar</b> e escolha <b>OFX</b> (às vezes chamado "Money" ou "Quicken"), <b>Excel</b> (XLSX ou XLS) ou <b>CSV</b>. '+
+    'No Nubank, serve o CSV do extrato da conta ou da fatura do cartão. Arquivos em PDF não funcionam.</div>'+
+    '<input type="file" id="exFile" accept=".ofx,.qfx,.csv,.txt,.xlsx,.xls,application/x-ofx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>'+
     '<div class="err" id="fErr"></div>'+
     '<div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="exEscolher">Escolher arquivo</button></div>',{type:"extrato"});
 }
 function exArquivo(file){
   var rd=new FileReader();
   rd.onload=function(){
+    var u8=new Uint8Array(rd.result.slice(0,8));
+    var zip=u8[0]===0x50 && u8[1]===0x4B, ole=u8[0]===0xD0 && u8[1]===0xCF;   // .xlsx é zip; .xls antigo é OLE
+    if(zip || ole || /\.xlsx?$/i.test(file.name||"")){
+      showErr(""); var bt=document.querySelector('#sheet [data-act="exEscolher"]'); if(bt){ bt.disabled=true; bt.textContent="Lendo planilha…"; }
+      exPlanilha(rd.result).then(function(r){ exProcessar(r); }).catch(function(e){
+        if(bt){ bt.disabled=false; bt.textContent="Escolher arquivo"; }
+        showErr(e && e.code==="rede" ? "Para ler planilhas é preciso internet na primeira vez. Conecte-se e tente de novo." : "Não consegui ler essa planilha. Se puder, exporte o extrato em OFX ou CSV.");
+      });
+      return;
+    }
     var txt=exDecodificar(rd.result), r=null;
     if(/<OFX>|OFXHEADER|<STMTTRN>/i.test(txt)) r=exOFX(txt); else r=exCSV(txt);
-    if(!r || !r.linhas.length) return showErr("Não encontrei lançamentos nesse arquivo. Confira se é OFX ou CSV do extrato (PDF não funciona).");
+    exProcessar(r);
+  };
+  rd.onerror=function(){ showErr("Não consegui ler o arquivo."); };
+  rd.readAsArrayBuffer(file);
+}
+function exProcessar(r){
+    var bt=document.querySelector('#sheet [data-act="exEscolher"]'); if(bt){ bt.disabled=false; bt.textContent="Escolher arquivo"; }
+    if(!r || !r.linhas.length) return showErr("Não encontrei lançamentos nesse arquivo. Ele precisa ter colunas de data, descrição e valor (ou crédito e débito). PDF não funciona.");
     var hist=exHistorico(), existentes={}, manuais=[];
     Object.keys(S.months).forEach(function(k){
       normalize(S.months[k]).gastos.concat(normalize(S.months[k]).entradas).forEach(function(x){ if(x.imp) existentes[x.imp]=1; });
@@ -1005,9 +1052,6 @@ function exArquivo(file){
     }).sort(function(a,b){ return a.data<b.data?-1:a.data>b.data?1:a.i-b.i; });
     sheetState={type:"extrato", linhas:linhas, cartao:r.cartao};
     exPrevia();
-  };
-  rd.onerror=function(){ showErr("Não consegui ler o arquivo."); };
-  rd.readAsArrayBuffer(file);
 }
 function exPrevia(){
   var st=sheetState, L=st.linhas;
