@@ -1077,7 +1077,7 @@ function carregarFB(){
 function iniciarNuvem(){
   if(!NUVEM_OK){ statusNuvem(); return; }
   carregarFB().then(function(){
-    var app=FB.initializeApp(CFG);
+    var app=C.app=FB.initializeApp(CFG);
     C.auth=FB.initializeAuth(app,{persistence:[FB.indexedDBLocalPersistence,FB.browserLocalPersistence], popupRedirectResolver:FB.browserPopupRedirectResolver});
     C.auth.languageCode="pt-BR";
     try{ C.db=FB.initializeFirestore(app,{localCache:FB.persistentLocalCache({tabManager:FB.persistentMultipleTabManager()})}); }
@@ -1102,6 +1102,7 @@ function mudouUsuario(u){
   C.user=u||null; C.estado="pronto";
   if(u){
     iniciarSync(u.uid); ouvirGrupos(u.uid); ouvirPerfil(u.uid);
+    if(notifEstado()==="on") renovarToken();
     if(sheetState && sheetState.type==="conta") closeSheet();
   } else ui.grupo=null;
   render();
@@ -1214,6 +1215,7 @@ function minhaContaSheet(){
     '<div class="field"><label for="cNome">Seu nome nos grupos</label><div class="lrow" style="margin:0"><input class="inp" id="cNome" value="'+esc(meuNome())+'" autocomplete="name"><button class="btn sec2" data-act="salvarNome">Salvar</button></div></div>'+
     '<div class="field"><label for="cPix">Sua chave Pix</label><div class="lrow" style="margin:0"><input class="inp" id="cPix" value="'+esc((C.perfil&&C.perfil.pix)||"")+'" placeholder="CPF, celular, e-mail ou chave aleatória" autocomplete="off"><button class="btn sec2" data-act="salvarPix">Salvar</button></div>'+
     '<p class="sub" style="margin:6px 0 0">Aparece só para as pessoas dos seus grupos, com um botão para copiar, para quem te deve pagar mais fácil.'+((C.perfil&&C.perfil.pix)?' Para remover, apague e salve.':'')+'</p></div>'+
+    notifBloco()+
     '<div class="err" id="fErr"></div>'+
     '<div class="actions"><button class="btn sec2" data-act="close">Fechar</button><button class="btn danger" data-act="sairConta">Sair da conta</button></div>',
     {type:"minhaConta"});
@@ -1281,6 +1283,65 @@ function salvarPix(){
     toast(v?"Chave Pix salva. As pessoas dos seus grupos já podem copiar.":"Chave Pix removida");
   }).catch(function(e){ ocupado(false); showErr("Não foi possível salvar ("+((e&&e.code)||"erro")+")."); });
 }
+/* ---------- notificações: resumo mensal das dívidas nos grupos (enviado pelo GitHub Actions no dia 1) ---------- */
+var NOTIF_KEY=LS_KEY+":notif";
+function notifSuportada(){ return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window && !!window.GASTOS_VAPID; }
+function notifEstado(){
+  if(!notifSuportada()) return "sem";
+  if(Notification.permission==="denied") return "negada";
+  var on=false; try{ on=localStorage.getItem(NOTIF_KEY)==="on"; }catch(e){}
+  return on && Notification.permission==="granted" ? "on" : "off";
+}
+function tokenId(t){ return "t"+swHash(t)+t.length; }
+function pegarToken(){
+  return FB.msgSupported().then(function(ok){
+    if(!ok) throw {code:"sem-suporte"};
+    return navigator.serviceWorker.ready;
+  }).then(function(reg){
+    C.msg=C.msg||FB.getMessaging(C.app);
+    return FB.getToken(C.msg,{vapidKey:window.GASTOS_VAPID, serviceWorkerRegistration:reg});
+  }).then(function(tok){
+    if(!tok) throw {code:"sem-token"};
+    var antigo=null; try{ antigo=localStorage.getItem(NOTIF_KEY+":token"); }catch(e){}
+    if(antigo && antigo!==tok) FB.deleteDoc(FB.doc(C.db,"users",C.user.uid,"tokens",tokenId(antigo))).catch(function(){});
+    try{ localStorage.setItem(NOTIF_KEY+":token",tok); }catch(e){}
+    return FB.setDoc(FB.doc(C.db,"users",C.user.uid,"tokens",tokenId(tok)),{token:tok, criado:Date.now(), aparelho:String(navigator.userAgent).slice(0,140)});
+  });
+}
+function renovarToken(){ if(C.user && Notification.permission==="granted") pegarToken().catch(function(e){ console.warn(e); }); }
+function ativarNotif(){
+  if(!notifSuportada()){
+    var ios=/iPhone|iPad/i.test(navigator.userAgent);
+    return showErr(ios ? "No iPhone, as notificações só funcionam com o app instalado: no Safari, toque em Compartilhar → Adicionar à Tela de Início, abra o app por lá e tente de novo." : "Este navegador não aceita notificações de sites. Tente pelo Chrome ou instale o app.");
+  }
+  ocupado(true); showErr("");
+  Notification.requestPermission().then(function(perm){
+    if(perm!=="granted") throw {code:"negada"};
+    return pegarToken();
+  }).then(function(){
+    try{ localStorage.setItem(NOTIF_KEY,"on"); }catch(e){}
+    minhaContaSheet(); toast("Pronto! Todo dia 1 você recebe o resumo dos grupos neste aparelho.");
+  }).catch(function(e){
+    console.warn(e); ocupado(false);
+    showErr(e && e.code==="negada" ? "As notificações foram bloqueadas. Libere nas configurações do navegador (cadeado ao lado do endereço → Notificações) e tente de novo."
+      : e && e.code==="sem-suporte" ? "Este navegador não aceita notificações. No iPhone, instale o app na tela de início primeiro."
+      : "Não foi possível ativar ("+((e&&e.code)||e)+").");
+  });
+}
+function desativarNotif(){
+  var tok=null; try{ tok=localStorage.getItem(NOTIF_KEY+":token"); localStorage.removeItem(NOTIF_KEY); localStorage.removeItem(NOTIF_KEY+":token"); }catch(e){}
+  if(tok && C.user) FB.deleteDoc(FB.doc(C.db,"users",C.user.uid,"tokens",tokenId(tok))).catch(function(){});
+  if(C.msg) FB.deleteToken(C.msg).catch(function(){});
+  minhaContaSheet(); toast("Notificações desligadas neste aparelho");
+}
+function notifBloco(){
+  var e=notifEstado();
+  return '<div class="field"><span class="fl">Resumo mensal</span><p class="sub" style="margin:0 0 8px">Todo dia 1, às 9h, uma notificação com quanto você deve e quanto tem a receber em cada grupo.'+
+    (e==="on"?' <b>Ligado neste aparelho.</b>':'')+'</p>'+
+    (e==="on" ? '<button class="btn sec2" data-act="notifOff">Desligar neste aparelho</button>'
+     : e==="negada" ? '<p class="sub" style="color:var(--neg);margin:0">As notificações estão bloqueadas para este site. Libere nas configurações do navegador e abra esta tela de novo.</p>'
+     : '<button class="btn sec2" data-act="notifOn">Ativar notificações neste aparelho</button>')+'</div>';
+}
 function sairSheet(){
   var p=pendentes().length;
   openSheet('<h2 id="sheetTitle">Sair da conta</h2>'+
@@ -1291,6 +1352,8 @@ function sairSheet(){
     '<button class="btn sec2" data-act="close">Cancelar</button></div>',{type:"sair"});
 }
 function sair(apagar){
+  if(notifEstado()==="on"){ var tk=null; try{ tk=localStorage.getItem(NOTIF_KEY+":token"); localStorage.removeItem(NOTIF_KEY); localStorage.removeItem(NOTIF_KEY+":token"); }catch(e){}
+    if(tk && C.user) FB.deleteDoc(FB.doc(C.db,"users",C.user.uid,"tokens",tokenId(tk))).catch(function(){}); }
   if(apagar){ S={months:{}}; gravar(); meta={base:{}}; saveMeta(); }
   closeSheet(); ui.grupo=null;
   FB.signOut(C.auth).then(function(){ toast(apagar?"Você saiu e os dados foram tirados deste aparelho":"Você saiu da conta"); });
@@ -1423,7 +1486,8 @@ function viewGrupos(){
     '<div class="stack"><button class="btn" data-act="novoGrupo">Criar grupo</button></div>'+
     '<p class="sub" style="margin:14px 0 0">Para entrar no grupo de outra pessoa, peça a ela o link de convite.</p></div>';
   var me=C.user.uid;
-  return '<p class="sub">Toque num grupo para ver as despesas e os saldos.</p><div class="list">'+ids.map(function(id){
+  var dicaNotif = notifEstado()==="off" ? '<div class="note-box" style="display:flex;align-items:center;gap:10px"><span style="flex:1">Quer receber todo dia 1 o resumo de quem deve a quem?</span><button class="btn sec2 mini" data-act="conta">Ativar</button></div>' : '';
+  return dicaNotif+'<p class="sub">Toque num grupo para ver as despesas e os saldos.</p><div class="list">'+ids.map(function(id){
     var g=C.grupos[id], t=TIPOS[g.tipo]||TIPOS.outro, s=situacao(saldos(g)[me]||0,g), n=(g.membros||[]).length;
     return '<button class="row" data-act="abrirGrupo" data-id="'+esc(id)+'"><span class="ic" style="background:'+t.cor+'">'+esc(String(g.nome||"?").charAt(0).toUpperCase())+'</span>'+
       '<span class="tx"><span class="t" style="display:block">'+esc(g.nome)+'</span><span class="m"><span>'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</span></span></span>'+
@@ -2076,6 +2140,7 @@ var CONV_KEY = LS_KEY+":convite";
   history.replaceState(null,"",location.pathname+location.search);
   ui.tab="grupos";
 })();
+if(location.hash==="#grupos"){ ui.tab="grupos"; history.replaceState(null,"",location.pathname+location.search); }
 function lerConvite(){ try{ return JSON.parse(localStorage.getItem(CONV_KEY)); }catch(e){ return null; } }
 function limparConvite(){ try{ localStorage.removeItem(CONV_KEY); }catch(e){} }
 function tratarConvite(){
@@ -2167,6 +2232,8 @@ document.addEventListener("click",function(ev){
     case "esqueci": esqueci(); break;
     case "salvarNome": salvarNome(); break;
     case "salvarPix": salvarPix(); break;
+    case "notifOn": ativarNotif(); break;
+    case "notifOff": desativarNotif(); break;
     case "copiarPix":
       var gp=C.grupos[ui.grupo] || (sheetState && C.grupos[sheetState.gid]);
       if(gp && pixDe(gp,t.dataset.u)) copiarTexto(pixDe(gp,t.dataset.u), "Chave Pix de "+nomeDe(gp,t.dataset.u).replace(/^Você$/,"você")+" copiada");

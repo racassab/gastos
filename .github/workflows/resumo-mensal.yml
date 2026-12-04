@@ -1,0 +1,38 @@
+name: Resumo mensal dos grupos
+
+on:
+  schedule:
+    - cron: "0 12 1 * *"   # dia 1 de cada mês, 12:00 UTC = 9:00 em Brasília
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: "Teste: enviar só para os aparelhos que ativaram as notificações na última hora"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar dependências
+        working-directory: scripts
+        run: npm install --no-audit --no-fund
+      - name: Enviar notificações
+        run: node scripts/notificar.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TESTE: ${{ inputs.teste }}
+      # O GitHub desliga agendamentos de repositórios públicos sem atividade por 60 dias; isto mantém este ligado.
+      - name: Manter o agendamento ativo
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/resumo-mensal.yml/enable" || true
+        env:
+          GH_TOKEN: ${{ github.token }}

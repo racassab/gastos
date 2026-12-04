@@ -1,5 +1,5 @@
 // Ao mudar qualquer arquivo do app, aumente a versão para os celulares baixarem a atualização.
-const VERSION = "gastos-v14";
+const VERSION = "gastos-v15";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "firebase.js?v=2", "firebase-config.js",
   "fonts/sg-400.woff2", "fonts/sg-600.woff2", "fonts/sg-700.woff2", "fonts/sg-800.woff2",
@@ -26,4 +26,22 @@ self.addEventListener("fetch", e => {
   if (e.request.mode === "navigate") return redePrimeiro(e, "index.html");
   if (url.pathname.endsWith("/firebase-config.js")) return redePrimeiro(e, "firebase-config.js");
   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+});
+// Notificação do resumo mensal (mensagem de dados enviada pelo Firebase Cloud Messaging).
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) {}
+  const x = d.data || d.notification || {};
+  e.waitUntil(self.registration.showNotification(x.title || "Controle de gastos", {
+    body: x.body || "", icon: "icons/icon-192.png", badge: "icons/icon-192.png",
+    tag: x.tag || "resumo-grupos", data: { url: x.url || "./#grupos" }
+  }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => {
+    for (const c of cs) { if (c.url.startsWith(self.registration.scope) && "focus" in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+    return clients.openWindow(url);
+  }));
 });

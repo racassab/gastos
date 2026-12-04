@@ -11,3 +11,5 @@ window.GASTOS_FIREBASE = {
   messagingSenderId: "244659459460",
   appId: "1:244659459460:web:4078b6c59aced08a4bb9d1"
 };
+// Chave pública das notificações (Firebase > Configurações do projeto > Cloud Messaging > Certificados push da Web).
+window.GASTOS_VAPID = "BJokq-yaP2yeZTXoge6StsMDm53I0CA6644TspWHpfdjWcZsUQKEYwdGKRDtC8dl3rBkLV7RZQLLV5zTqa9YUf0";
