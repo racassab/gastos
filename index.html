@@ -330,7 +330,7 @@ function moneyInput(v){ return v ? fmtNum.format(v) : ""; }
 /* ---------- estado ---------- */
 var S = {months:{}};
 var now = new Date();
-var ui = {year:now.getFullYear(), month:now.getMonth(), tab:"gastos", filter:null, grupo:null, gtab:"despesas"};
+var ui = {year:now.getFullYear(), month:now.getMonth(), tab:"gastos", filter:null, grupo:null, gtab:"despesas", gmes:null};
 
 try{
   var raw = localStorage.getItem(LS_KEY);
@@ -574,7 +574,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 27;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 28;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2147,10 +2147,16 @@ function pagosDe(d){
   var o={}; if(d.pagou) o[d.pagou]=Number(d.valor)||0; return o;
 }
 function sinal(d){ return d.tipo==="entrada" ? -1 : 1; }
-function saldos(g){
+/* mês de um lançamento; um pagamento entre pessoas pode quitar um mês anterior (campo ref) */
+function mesDe(d){ return (d && (d.ref || String(d.data||"").slice(0,7))) || ""; }
+function nomeMesCurto(ym){ return MES_C[+ym.slice(5,7)-1].toLowerCase()+"/"+ym.slice(2,4); }
+function nomeMesLongo(ym){ return MESES[+ym.slice(5,7)-1].toLowerCase()+" de "+ym.slice(0,4); }
+function mesesDoGrupo(g){ var m={}; (C.despesas[g.id]||[]).forEach(function(d){ var k=mesDe(d); if(/^\d{4}-\d{2}$/.test(k)) m[k]=1; }); return Object.keys(m).sort().reverse(); }
+function saldos(g,mes){
   var b={};
   (g.membros||[]).forEach(function(u){ b[u]=0; });
   (C.despesas[g.id]||[]).forEach(function(d){
+    if(mes && mesDe(d)!==mes) return;
     var s=sinal(d), pg=pagosDe(d), pt=d.partes||{};
     Object.keys(pg).forEach(function(u){ b[u]=(b[u]||0)+s*(Number(pg[u])||0); });
     Object.keys(pt).forEach(function(u){ b[u]=(b[u]||0)-s*(Number(pt[u])||0); });
@@ -2173,10 +2179,11 @@ function sugerirAcertos(b){
   return out;
 }
 /* sem simplificar: quem deve a quem, de acordo com cada lançamento */
-function dividasPares(g){
+function dividasPares(g,mes){
   var dv={};
   function soma(a,b,v){ if(a===b || !(v>0)) return; dv[a]=dv[a]||{}; dv[a][b]=(dv[a][b]||0)+v; }
   (C.despesas[g.id]||[]).forEach(function(d){
+    if(mes && mesDe(d)!==mes) return;
     var V=Number(d.valor)||0; if(!V) return;
     var pg=pagosDe(d), pt=d.partes||{};
     Object.keys(pt).forEach(function(u){
@@ -2280,7 +2287,7 @@ function viewDespesas(g){
       if(d.tipo==="acerto"){
         var para=Object.keys(pt)[0];
         return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:var(--accent)">⇄</span>'+
-          '<span class="tx"><span class="t" style="display:block">'+esc(nomesLista(g,pagadores))+' pagou '+esc(nomeDe(g,para).replace(/^Você$/,"você"))+'</span><span class="m"><span>Pagamento entre pessoas</span></span></span>'+
+          '<span class="tx"><span class="t" style="display:block">'+esc(nomesLista(g,pagadores))+' pagou '+esc(nomeDe(g,para).replace(/^Você$/,"você"))+'</span><span class="m"><span>Pagamento entre pessoas'+(d.ref && d.ref!==String(d.data||"").slice(0,7)?' · contas de '+nomeMesCurto(d.ref):'')+'</span></span></span>'+
           '<span class="v">'+gm(d.valor,g)+'</span></button>';
       }
       var ent=d.tipo==="entrada", minha=Number(pt[me])||0, paguei=Number(pg[me])||0, liq=Math.round((paguei-minha)*100)/100, ef;
@@ -2299,25 +2306,42 @@ function viewDespesas(g){
     }).join("")+'</div>';
   }).join("");
 }
-function viewSaldos(g,b){
+function viewSaldos(g,bTotal){
+  var meses=mesesDoGrupo(g), mes=(ui.gmes && meses.indexOf(ui.gmes)>=0) ? ui.gmes : null, me=C.user.uid;
+  var b = mes ? saldos(g,mes) : bTotal;
+  var h='';
+  if(meses.length){
+    h+='<div class="filters" role="toolbar" aria-label="Período dos saldos"><button class="fchip" data-act="gmes" data-m="" aria-pressed="'+(!mes)+'">Total</button>'+
+      meses.map(function(k){ return '<button class="fchip" data-act="gmes" data-m="'+k+'" aria-pressed="'+(mes===k)+'">'+nomeMesCurto(k)+'</button>'; }).join("")+'</div>';
+    h+='<p class="sub">'+(mes ? 'Só os lançamentos de '+nomeMesLongo(mes)+'. Pagamentos registrados por aqui ficam ligados a este mês, mesmo feitos depois.' : 'Somando todos os meses. Escolha um mês para ver só as contas dele.')+'</p>';
+  }
   var us=pessoas(g); Object.keys(b).forEach(function(u){ if(us.indexOf(u)<0 && Math.abs(b[u])>0.004) us.push(u); });
-  var h='<div class="sec"><h3 style="margin-bottom:10px">Saldo de cada pessoa</h3><div class="list">'+us.map(function(u){
+  h+='<div class="sec"><h3 style="margin-bottom:10px">Saldo de cada pessoa'+(mes?' em '+nomeMesCurto(mes):'')+'</h3><div class="list">'+us.map(function(u){
     var s=situacao(b[u]||0,g);
     return '<div class="row"><span class="ic" style="background:'+(s.c==="pos"?"var(--pos)":s.c==="neg"?"var(--neg)":"#6E7F8F")+'">'+esc(nomeDe(g,u).charAt(0))+'</span><span class="tx"><span class="t" style="display:block">'+esc(nomeDe(g,u))+'</span></span><span class="v '+s.c+'">'+s.t+'</span></div>';
   }).join("")+'</div></div>';
-  var simpl = g.simplificar!==false, ac = simpl ? sugerirAcertos(b) : dividasPares(g);
-  h+='<div class="sec"><h3>Quem paga quem</h3>'+
+  var simpl = g.simplificar!==false, ac = simpl ? sugerirAcertos(b) : dividasPares(g,mes);
+  h+='<div class="sec"><h3>Quem paga quem'+(mes?' em '+nomeMesCurto(mes):'')+'</h3>'+
     '<label class="check" style="margin:8px 0 4px"><input type="checkbox" id="gSimpl"'+(simpl?' checked':'')+'> Simplificar pagamentos</label>'+
     '<p class="sub">'+(simpl ? 'Ligado: junta as dívidas para que haja o menor número de transferências. Se Ana deve a Bia e Bia deve a Caio, Ana paga direto a Caio.'
       : 'Desligado: cada pessoa paga a quem de fato pagou as despesas dela, sem compensar entre terceiros.')+' Vale para todos do grupo.</p>';
-  if(!ac.length) h+='<p class="sub">Todo mundo está em dia.</p>';
+  if(!ac.length) h+='<p class="sub">'+(mes?'As contas de '+nomeMesLongo(mes)+' estão em dia.':'Todo mundo está em dia.')+'</p>';
   else if(ac.some(function(a){ return a.para===C.user.uid; }) && !pixDe(g,C.user.uid)) h+='<p class="sub">Dica: cadastre sua chave Pix em <button class="link" data-act="conta">Sua conta</button> e ela aparece aqui para quem te deve.</p>';
   else h+='<div class="list">'+ac.map(function(a){
     return '<div class="row"><span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(nomeDe(g,a.de))+(a.de===C.user.uid?' deve a ':' deve a ')+esc(nomeDe(g,a.para).replace(/^Você$/,"você"))+'</span><span class="m"><span>'+gm(a.v,g)+'</span></span></span>'+
       '<span style="display:flex;flex-direction:column;gap:6px;align-items:stretch">'+(pixDe(g,a.para)?'<button class="btn sec2 mini" data-act="copiarPix" data-u="'+esc(a.para)+'">Copiar Pix'+(a.para===C.user.uid?'':' de '+esc(nomeDe(g,a.para).split(" ")[0]))+'</button>':'')+
-      '<button class="btn sec2 mini" data-act="acertoSug" data-de="'+esc(a.de)+'" data-para="'+esc(a.para)+'" data-v="'+a.v+'">Registrar pagamento</button></span></div>';
+      '<button class="btn sec2 mini" data-act="acertoSug" data-de="'+esc(a.de)+'" data-para="'+esc(a.para)+'" data-v="'+a.v+'" data-ref="'+(mes||"")+'">Registrar pagamento</button></span></div>';
   }).join("")+'</div><p class="sub" style="margin-top:8px">Se foi pago só uma parte, registre o valor que foi pago; o resto continua aparecendo aqui.</p>';
-  h+='<div class="tools" style="margin-top:12px"><button class="btn sec2" data-act="novoAcerto">Registrar outro pagamento</button></div></div>';
+  h+='<div class="tools" style="margin-top:12px"><button class="btn sec2" data-act="novoAcerto" data-ref="'+(mes||"")+'">Registrar outro pagamento</button></div></div>';
+  // mês a mês: o que ficou em aberto em cada mês
+  if(!mes && meses.length){
+    h+='<div class="sec"><h3 style="margin-bottom:6px">Mês a mês</h3><p class="sub">Quanto ficou em aberto nas contas de cada mês. Toque num mês para ver e acertar.</p><div class="list">'+meses.map(function(k){
+      var bm=saldos(g,k), aberto=0; Object.keys(bm).forEach(function(u){ if(bm[u]>0) aberto+=bm[u]; });
+      var s=situacao(bm[me]||0,g);
+      return '<button class="row" data-act="gmes" data-m="'+k+'"><span class="tx"><span class="t" style="display:block">'+MESES[+k.slice(5,7)-1]+' de '+k.slice(0,4)+'</span><span class="m"><span>'+(aberto>0.004?gm(aberto,g)+' em aberto no grupo':'tudo acertado')+'</span></span></span>'+
+        '<span class="pc '+s.c+'" style="font-weight:600">'+(s.c?'você '+s.t:'em dia')+'</span></button>';
+    }).join("")+'</div></div>';
+  }
   return h;
 }
 function linkConvite(g){ return location.origin+location.pathname+"#entrar="+g.id+"."+g.convite+"."+encodeURIComponent(g.nome||""); }
@@ -2795,15 +2819,17 @@ function acertoSheet(g,d,sug){
   var pg=d.id?pagosDe(d):null;
   var para = d.partes ? Object.keys(d.partes)[0] : (sug&&sug.para) || ((g.membros||[]).filter(function(u){ return u!==me; })[0]||"");
   var de = pg ? Object.keys(pg)[0] : (sug&&sug.de) || me;
-  var st={type:"acerto", gid:g.id, id:d.id||null, isNew:isNew, de:de, para:para, criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null};
+  var ref = d.id ? (d.ref||"") : ((sug && sug.ref) || "");
+  var st={type:"acerto", gid:g.id, id:d.id||null, isNew:isNew, de:de, para:para, criadoEm:d.criadoEm||null, criadoPor:d.criadoPor||null, ref:ref};
   var ps=pessoas(g,d.id?{pagou:de,partes:d.partes}:null), sy=MOEDAS[g.moeda]?MOEDAS[g.moeda].sym:"R$";
   function chips(campo,sel){ return '<div class="chips" role="radiogroup">'+ps.map(function(u){
     return '<button type="button" class="chip" data-act="pick" data-g="'+campo+'" data-v="'+esc(u)+'" aria-pressed="'+(sel===u)+'">'+esc(nomeDe(g,u))+'</button>'; }).join("")+'</div>'; }
   openSheet('<h2 id="sheetTitle">'+(isNew?"Registrar pagamento":"Editar pagamento")+'</h2>'+
-    (sug ? '<div class="note-box">'+esc(nomeDe(g,sug.de))+' deve '+gm(sug.v,g)+' a '+esc(nomeDe(g,sug.para).replace(/^Você$/,"você"))+'. Se foi pago só uma parte, troque o valor abaixo pelo que foi pago.'+
+    (ref ? '<div class="note-box">Referente às contas de <b>'+nomeMesLongo(ref)+'</b>: entra no saldo desse mês, mesmo que a data do pagamento seja outra.</div>' : '')+
+    (sug && sug.v ? '<div class="note-box">'+esc(nomeDe(g,sug.de))+' deve '+gm(sug.v,g)+' a '+esc(nomeDe(g,sug.para).replace(/^Você$/,"você"))+'. Se foi pago só uma parte, troque o valor abaixo pelo que foi pago.'+
         (pixDe(g,sug.para)?'<div style="display:flex;align-items:center;gap:10px;margin-top:10px"><span style="flex:1;min-width:0;overflow-wrap:anywhere">Pix ('+tipoPix(pixDe(g,sug.para))+'): <b>'+esc(pixDe(g,sug.para))+'</b></span><button type="button" class="btn sec2 mini" data-act="copiarPix" data-u="'+esc(sug.para)+'">Copiar</button></div>':'')+'</div>'
       : '<p class="sub">Use quando alguém devolve dinheiro a outra pessoa do grupo, por Pix ou em dinheiro. Pode ser o valor todo ou só uma parte.</p>')+
-    '<div class="field"><label for="fValor">Valor pago</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(moneyInput(d.valor||(sug&&sug.v)))+'"'+(isNew&&!sug?' autofocus':'')+'></div></div>'+
+    '<div class="field"><label for="fValor">Valor pago</label><div class="money"><span>'+sy+'</span><input id="fValor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="'+esc(moneyInput(d.valor||(sug&&sug.v)))+'"'+(isNew&&!(sug&&sug.v)?' autofocus':'')+'></div></div>'+
     '<div class="err" id="fErr"></div>'+
     '<div class="field"><span class="fl">Quem pagou</span>'+chips("de",st.de)+'</div>'+
     '<div class="field"><span class="fl">Para quem</span>'+chips("para",st.para)+'</div>'+
@@ -2819,6 +2845,7 @@ function salvarAcerto(){
   var me=C.user.uid, partes={}, pagos={}; partes[st.para]=v; pagos[st.de]=v;
   var obj={tipo:"acerto", valor:v, desc:"", pagou:st.de, pagos:pagos, partes:partes, modo:"valor", cat:"", data:document.getElementById("fData").value||hoje(),
     criadoPor:st.criadoPor||me, criadoEm:st.criadoEm||Date.now(), editadoPor:me, editadoEm:Date.now()};
+  if(st.ref) obj.ref=st.ref;
   salvarNuvem(FB.setDoc(FB.doc(C.db,"grupos",g.id,"despesas",st.id||uid()),obj));
   closeSheet(); toast(st.isNew?"Pagamento registrado":"Pagamento atualizado");
 }
@@ -3067,7 +3094,7 @@ document.addEventListener("click",function(ev){
     case "novoGrupo": grupoSheet(null); break;
     case "editarGrupo": grupoSheet(C.grupos[ui.grupo]); break;
     case "salvarGrupo": salvarGrupo(); break;
-    case "abrirGrupo": ui.grupo=t.dataset.id; ui.gtab="despesas"; render(); window.scrollTo({top:0}); break;
+    case "abrirGrupo": ui.grupo=t.dataset.id; ui.gtab="despesas"; ui.gmes=null; render(); window.scrollTo({top:0}); break;
     case "voltarGrupos": ui.grupo=null; render(); window.scrollTo({top:0}); break;
     case "gtab": ui.gtab=t.dataset.t; render(); break;
     case "novaDespesa": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null,"gasto"); break;
@@ -3116,8 +3143,9 @@ document.addEventListener("click",function(ev){
       t.setAttribute("aria-pressed",String(!!sp.part[t.dataset.u])); dsPrev(); break;
     case "salvarDespesa": salvarDespesa(); break;
     case "delDespesa": delDespesa(); break;
-    case "novoAcerto": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,null); break;
-    case "acertoSug": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,{de:t.dataset.de,para:t.dataset.para,v:+t.dataset.v}); break;
+    case "novoAcerto": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,t.dataset.ref?{ref:t.dataset.ref}:null); break;
+    case "acertoSug": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,{de:t.dataset.de,para:t.dataset.para,v:+t.dataset.v,ref:t.dataset.ref||""}); break;
+    case "gmes": ui.gmes=t.dataset.m||null; render(); if(ui.gtab!=="saldos"){ ui.gtab="saldos"; render(); } break;
     case "salvarAcerto": salvarAcerto(); break;
     case "compartilhar": compartilhar(false); break;
     case "copiarLink": compartilhar(true); break;
