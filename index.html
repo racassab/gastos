@@ -233,6 +233,9 @@ select.inp{appearance:auto}
 .split-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .split-row .inp{width:130px;flex:0 0 auto;text-align:right}
 .row .pc.pos{color:var(--pos)} .row .pc.neg{color:var(--neg)}
+.row .t.tt{display:flex;align-items:center;min-width:0}
+.tt .tt-x{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tt .tag{flex:0 0 auto;white-space:nowrap}
 .tag{font-size:.72rem;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:1px}
 .mini{min-height:36px;padding:6px 12px;font-size:.85rem;border-radius:10px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -512,7 +515,7 @@ function editarListas(){
 function rowGasto(g){
   var c=g.cat||padrao("cat"), col=catColor(c);
   return '<button class="row" data-act="editGasto" data-id="'+g.id+'"><span class="ic" style="background:'+col+'">'+esc(c.charAt(0))+'</span>'+
-    '<span class="tx"><span class="t" style="display:block">'+esc(g.desc||c)+(g.parc?'<span class="tag">'+g.parc.i+'/'+g.parc.n+'</span>':'')+'</span><span class="m">'+(g.desc?'<span>'+esc(c)+'</span>':'')+'<span>'+esc(g.met||padrao("met"))+'</span>'+(g.obs?'<span>'+esc(g.obs)+'</span>':'')+'</span></span>'+
+    '<span class="tx"><span class="t tt"><span class="tt-x">'+esc(g.desc||c)+'</span>'+(g.parc?'<span class="tag">'+g.parc.i+'/'+g.parc.n+'</span>':'')+'</span><span class="m">'+(g.desc?'<span>'+esc(c)+'</span>':'')+'<span>'+esc(g.met||padrao("met"))+'</span>'+(g.obs?'<span>'+esc(g.obs)+'</span>':'')+'</span></span>'+
     '<span class="v">'+brl(g.valor)+'</span></button>';
 }
 
@@ -593,7 +596,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 33;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 34;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2319,7 +2322,7 @@ function viewDespesas(g){
       var c=gcats(g).filter(function(x){ return x.nome===d.cat; })[0] || {nome:d.cat||"Outros", cor:SEM_LISTA};
       var titulo=d.desc||(ent?"Entrada":c.nome), verbo=ent?(pagadores.length>1?" receberam":" recebeu"):(pagadores.length>1?" pagaram":" pagou");
       return '<button class="row" data-act="editDespesa" data-id="'+esc(d.id)+'"><span class="ic" style="background:'+(ent?"var(--pos)":c.cor)+'">'+(ent?'+':esc(String(titulo).charAt(0).toUpperCase()))+'</span>'+
-        '<span class="tx"><span class="t" style="display:block">'+esc(titulo)+(d.parc?'<span class="tag">'+d.parc.i+'/'+d.parc.n+'</span>':'')+'</span><span class="m"><span>'+esc(nomesLista(g,pagadores))+verbo+'</span>'+(d.modo==="pct"?'<span>por %</span>':'')+'</span></span>'+
+        '<span class="tx"><span class="t tt"><span class="tt-x">'+esc(titulo)+'</span>'+(d.parc?'<span class="tag">'+d.parc.i+'/'+d.parc.n+'</span>':'')+'</span><span class="m"><span>'+esc(nomesLista(g,pagadores))+verbo+'</span>'+(d.modo==="pct"?'<span>por %</span>':'')+'</span></span>'+
         '<span><span class="v'+(ent?' pos':'')+'" style="display:block;text-align:right">'+(ent?'+':'')+gm(d.valor,g)+'</span><span class="pc '+ef.c+'" style="display:block">'+ef.t+'</span></span></button>';
     }).join("")+'</div>';
   }).join("");
