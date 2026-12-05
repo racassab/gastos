@@ -555,7 +555,8 @@ function viewAno(){
     '<div class="sec"><h3>Exportar</h3><p class="sub">Todos os lançamentos de '+ui.year+' numa planilha CSV que abre no Excel.</p><div class="tools"><button class="btn sec2" data-act="export">Exportar CSV de '+ui.year+'</button></div></div>'+
     '<div class="sec"><h3>Backup</h3><p class="sub">'+(C.user ? 'Seus lançamentos estão guardados na sua conta ('+esc(C.user.email||meuNome())+') e aparecem em todo aparelho em que você entrar. Se quiser, guarde também uma cópia em arquivo. ' : 'Os dados ficam só neste aparelho. Guarde um backup de vez em quando (no Drive, no e-mail) para não perder nada se trocar de celular.'+(NUVEM_OK?' Ou entre numa conta para sincronizar automaticamente. ':' '))+lbTxt+'</p>'+
     '<div class="tools"><button class="btn sec2" data-act="backup">Fazer backup</button><button class="btn sec2" data-act="restore">Restaurar backup</button></div>'+
-    '<input type="file" id="restoreInput" accept="application/json,.json" hidden></div>';
+    '<input type="file" id="restoreInput" accept="application/json,.json" hidden></div>'+
+    '<div class="sec"><h3>Privacidade</h3><p class="sub">O que o app guarda, onde e quem vê. '+(C.user?'Também dá para baixar todos os seus dados ou excluir a conta.':'Também dá para apagar os dados deste aparelho.')+'</p><div class="tools"><button class="btn sec2" data-act="privacidade">Privacidade e seus dados</button></div></div>';
   return '<h2>Visão de '+ui.year+'</h2><p class="sub">Soma dos doze meses.</p>'+chart+table+
     breakdown(catItems(t.byCat,false),t.gastos,"Gastos do ano por categoria","Nenhum gasto registrado em "+ui.year+".")+
     breakdown(metItems(t.byMet),t.gastos,"Gastos do ano por forma de pagamento","Nenhum gasto registrado em "+ui.year+".")+tools;
@@ -1312,7 +1313,7 @@ window.addEventListener("offline",statusNuvem);
 /* ---------- inicialização e login ---------- */
 function carregarFB(){
   if(window.FB) return Promise.resolve();
-  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src="firebase.js?v=2"; sc.onload=ok; sc.onerror=falha; document.head.appendChild(sc); });
+  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src="firebase.js?v=3"; sc.onload=ok; sc.onerror=falha; document.head.appendChild(sc); });
 }
 function iniciarNuvem(){
   if(!NUVEM_OK){ statusNuvem(); return; }
@@ -1388,7 +1389,8 @@ function contaSheet(opt){
     '<button class="btn wide" data-act="'+(criar?'criarConta':'entrar')+'">'+(criar?'Criar conta':'Entrar')+'</button>'+
     '<p class="sub" style="text-align:center;margin:14px 0 0">'+(criar
       ? 'Já tem conta? <button class="link" data-act="modoConta" data-m="entrar">Entrar</button>'
-      : 'Não tem conta? <button class="link" data-act="modoConta" data-m="criar">Criar conta</button> · <button class="link" data-act="esqueci">Esqueci a senha</button>')+'</p>';
+      : 'Não tem conta? <button class="link" data-act="modoConta" data-m="criar">Criar conta</button> · <button class="link" data-act="esqueci">Esqueci a senha</button>')+'</p>'+
+    '<p class="sub" style="text-align:center;margin:8px 0 0"><button class="link" data-act="privacidade">Como seus dados são tratados</button></p>';
   openSheet(h,{type:"conta",modo:criar?"criar":"entrar",motivo:opt.motivo||""});
 }
 function lerConta(){
@@ -1456,6 +1458,7 @@ function minhaContaSheet(){
     '<div class="field"><label for="cPix">Sua chave Pix</label><div class="lrow" style="margin:0"><input class="inp" id="cPix" value="'+esc((C.perfil&&C.perfil.pix)||"")+'" placeholder="CPF, celular, e-mail ou chave aleatória" autocomplete="off"><button class="btn sec2" data-act="salvarPix">Salvar</button></div>'+
     '<p class="sub" style="margin:6px 0 0">Aparece só para as pessoas dos seus grupos, com um botão para copiar, para quem te deve pagar mais fácil.'+((C.perfil&&C.perfil.pix)?' Para remover, apague e salve.':'')+'</p></div>'+
     notifBloco()+
+    '<div class="field"><span class="fl">Privacidade</span><p class="sub" style="margin:0 0 8px">Veja como seus dados são tratados, baixe uma cópia de tudo ou exclua a conta.</p><button class="btn sec2" data-act="privacidade">Privacidade e seus dados</button></div>'+
     '<div class="err" id="fErr"></div>'+
     '<div class="actions"><button class="btn sec2" data-act="close">Fechar</button><button class="btn danger" data-act="sairConta">Sair da conta</button></div>',
     {type:"minhaConta"});
@@ -1492,6 +1495,7 @@ function sincronizarPerfis(){
   if(!C.user || !C.perfil) return;
   var me=C.user.uid, pix=C.perfil.pix||"";
   Object.keys(C.grupos).forEach(function(gid){
+    if(C.saindo && C.saindo[gid]) return;
     var p=(C.grupos[gid].perfis||{})[me]||{};
     if((p.pix||"")!==pix){
       var up={}; up["perfis."+me]=meuPerfilGrupo(p.nome||meuNome());
@@ -1594,10 +1598,164 @@ function sairSheet(){
 function sair(apagar){
   if(notifEstado()==="on"){ var tk=null; try{ tk=localStorage.getItem(NOTIF_KEY+":token"); localStorage.removeItem(NOTIF_KEY); localStorage.removeItem(NOTIF_KEY+":token"); }catch(e){}
     if(tk && C.user) FB.deleteDoc(FB.doc(C.db,"users",C.user.uid,"tokens",tokenId(tk))).catch(function(){}); }
-  if(apagar){ S={months:{}}; gravar(); meta={base:{}}; saveMeta(); }
+  if(apagar){ limparAparelho("Você saiu e os dados foram tirados deste aparelho"); return; }
   closeSheet(); ui.grupo=null;
   FB.signOut(C.auth).then(function(){ toast(apagar?"Você saiu e os dados foram tirados deste aparelho":"Você saiu da conta"); });
 }
+
+/* ---------- privacidade e direitos de quem usa (LGPD): aviso, baixar meus dados, excluir conta ---------- */
+function privItem(t,x){ return '<h3 style="margin:16px 0 4px;font-size:1rem">'+t+'</h3><p class="sub" style="margin:0">'+x+'</p>'; }
+function privacidadeSheet(){
+  var R=window.GASTOS_RESPONSAVEL||{}, quem=R.nome?'<b>'+esc(R.nome)+'</b>':'quem te mandou o link do app';
+  var contato=R.contato?' Dúvidas ou pedidos sobre seus dados: <b>'+esc(R.contato)+'</b>.':'';
+  var h='<h2 id="sheetTitle">Privacidade e seus dados</h2>'+
+    '<p class="sub" style="margin:0">Como o app trata seus dados, em poucas palavras.</p>'+
+    privItem('Quem cuida','Este app é mantido por '+quem+', para uso pessoal e de amigos, sem fins lucrativos. É quem responde pelos dados guardados na nuvem.'+contato)+
+    privItem('Sem conta','Tudo fica só neste aparelho, no armazenamento do navegador. Nada é enviado para a internet.')+
+    privItem('Com conta','Ficam guardados: seu nome e e-mail; seus gastos, entradas, categorias e formas de pagamento; a chave Pix, se você cadastrar; os grupos de que você participa e as despesas deles; e, se você ativar as notificações, um código de cada aparelho para enviar o resumo mensal.')+
+    privItem('Para quê','Só para o app funcionar: sincronizar seus aparelhos, dividir despesas nos grupos e mandar o resumo do mês. Seus dados não são vendidos, não são usados para publicidade e não são passados para outras empresas. O app não tem rastreamento nem estatísticas de uso.')+
+    privItem('Onde','No Firebase, um serviço do Google. O banco de dados fica em São Paulo. O login (nome, e-mail e senha) fica na infraestrutura do Google, que pode estar fora do Brasil. Ninguém vê sua senha, nem quem mantém o app.')+
+    privItem('Quem vê','Seu controle pessoal: só você. Num grupo, os outros membros veem seu nome, seu e-mail, sua chave Pix (se tiver) e as despesas do grupo. Quem administra o projeto no Firebase tem acesso técnico ao banco de dados e só o usa para manter o app funcionando ou resolver um problema que você pedir.')+
+    privItem('Por quanto tempo','Enquanto sua conta existir. Ao excluir a conta, os dados são apagados na hora.')+
+    privItem('Seus direitos','Você pode ver e corrigir seus dados no próprio app, baixar uma cópia de tudo e excluir a conta quando quiser. Ao sair de um grupo ou excluir a conta, seu e-mail e sua chave Pix são retirados do grupo. Seu nome continua nas despesas antigas, para que as contas dos outros membros continuem certas.')+
+    '<div class="stack" style="margin-top:18px">'+
+    (C.user
+      ? '<button class="btn sec2" data-act="baixarDados">Baixar todos os meus dados</button><button class="btn danger" data-act="excluirContaSheet">Excluir minha conta</button>'
+      : '<button class="btn danger" data-act="apagarAparelho">Apagar os dados deste aparelho</button>')+
+    '<button class="btn sec2" data-act="close">Fechar</button></div>';
+  openSheet(h,{type:"privacidade"});
+}
+function hojeStamp(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function baixarDados(){
+  var u=C.user; if(!u) return;
+  var out={
+    app:"controle-gastos", tipo:"meus-dados", geradoEm:new Date().toISOString(),
+    conta:{id:u.uid, nome:meuNome(), email:u.email||"", entraCom:(u.providerData||[]).map(function(p){ return p.providerId==="password"?"e-mail e senha":p.providerId==="google.com"?"Google":p.providerId; }),
+      criadaEm:(u.metadata&&u.metadata.creationTime)||null, ultimoLogin:(u.metadata&&u.metadata.lastSignInTime)||null},
+    chavePix:(C.perfil&&C.perfil.pix)||"",
+    controlePessoal:{moeda:moeda(), categorias:lista("cat"), formasDePagamento:lista("met"), atalhosDeEntrada:getAtalhos(), meses:S.months},
+    grupos:Object.keys(C.grupos).map(function(gid){
+      var g=C.grupos[gid], pf=g.perfis||{};
+      return {id:gid, nome:g.nome, tipo:g.tipo, moeda:g.moeda||"BRL", criadoPorVoce:g.dono===u.uid,
+        membros:(g.membros||[]).map(function(m){ return {id:m, nome:(pf[m]||{}).nome||"", email:(pf[m]||{}).email||""}; }),
+        lancamentos:(C.despesas[gid]||[]).map(function(d){ return Object.assign({},d); })};
+    }),
+    aparelhosComNotificacao:[]
+  };
+  toast("Preparando o arquivo…");
+  FB.getDocs(FB.collection(C.db,"users",u.uid,"tokens")).then(function(s){
+    s.forEach(function(d){ var x=d.data()||{}; out.aparelhosComNotificacao.push({aparelho:x.aparelho||"", ativadoEm:x.criado?new Date(x.criado).toISOString():null}); });
+  }).catch(function(e){ console.warn(e); }).then(function(){
+    saveFile("meus_dados_gastos_"+hojeStamp()+".json", JSON.stringify(out,null,1), "application/json");
+  });
+}
+function herdeiro(g,uid){ return (g.membros||[]).filter(function(m){ return m!==uid; })[0]||null; }
+function excluirContaSheet(){
+  var u=C.user; if(!u) return;
+  var me=u.uid, ids=Object.keys(C.grupos);
+  var sozinho=ids.filter(function(g){ return herdeiro(C.grupos[g],me)===null; });
+  var passa=ids.filter(function(g){ var x=C.grupos[g]; return x.dono===me && herdeiro(x,me); });
+  var pendente=ids.filter(function(g){ return Math.abs(saldos(C.grupos[g])[me]||0)>0.004; });
+  var temSenha=(u.providerData||[]).some(function(p){ return p.providerId==="password"; });
+  var h='<h2 id="sheetTitle">Excluir conta</h2>'+
+    '<p class="sub">Isto apaga de vez, da nuvem e deste aparelho:</p>'+
+    '<ul class="sub" style="margin:0 0 12px;padding-left:20px;line-height:1.5"><li>seus gastos, entradas e listas</li><li>sua chave Pix e as notificações</li><li>seu login (nome, e-mail e senha)</li>'+
+    (sozinho.length?'<li>'+(sozinho.length===1?'o grupo em que só você está':'os '+sozinho.length+' grupos em que só você está')+' ('+sozinho.map(function(g){ return esc(C.grupos[g].nome); }).join(", ")+'), com as despesas</li>':'')+'</ul>'+
+    (ids.length>sozinho.length?'<p class="sub">Nos grupos com outras pessoas, você sai: seu e-mail e sua chave Pix são retirados, e seu nome continua nas despesas antigas para as contas dos outros fecharem.</p>':'')+
+    (passa.length?'<div class="note-box">'+passa.map(function(g){ var x=C.grupos[g]; return 'O grupo <b>'+esc(x.nome)+'</b> passa a ser de <b>'+esc(nomeDe(x,herdeiro(x,me)))+'</b>.'; }).join("<br>")+'</div>':'')+
+    (pendente.length?'<div class="note-box" style="color:var(--neg)">'+pendente.map(function(g){ var x=C.grupos[g]; return 'Em <b>'+esc(x.nome)+'</b> você ainda '+esc(situacao(saldos(x)[me],x).t)+'.'; }).join("<br>")+'</div>':'')+
+    '<p class="sub"><b>Não dá para desfazer.</b> Se quiser guardar uma cópia, <button class="link" data-act="baixarDados">baixe seus dados</button> antes.</p>'+
+    (temSenha
+      ? '<div class="field"><label for="cSenha">Para confirmar, digite sua senha</label><input class="inp" id="cSenha" type="password" autocomplete="current-password"></div>'
+      : '<p class="sub">Para confirmar, o Google vai pedir que você entre de novo.</p>')+
+    '<div class="err" id="fErr" role="alert"></div>'+
+    '<div class="actions"><button class="btn sec2" data-act="privacidade">Cancelar</button><button class="btn danger" data-act="excluirConta">Excluir conta de vez</button></div>';
+  openSheet(h,{type:"excluirConta"});
+}
+function confirmarIdentidade(u){
+  var temSenha=(u.providerData||[]).some(function(p){ return p.providerId==="password"; });
+  if(temSenha){
+    var s=(document.getElementById("cSenha")||{}).value||"";
+    if(!s) return Promise.reject({code:"senha-vazia"});
+    return FB.reauthenticateWithCredential(u, FB.EmailAuthProvider.credential(u.email, s));
+  }
+  // Entrou há poucos minutos: o Firebase já aceita a exclusão sem pedir o Google de novo.
+  var ult=Date.parse((u.metadata&&u.metadata.lastSignInTime)||"");
+  if(ult && Date.now()-ult < 4*60*1000) return Promise.resolve();
+  var pv=new FB.GoogleAuthProvider(); if(u.email) pv.setCustomParameters({login_hint:u.email});
+  return FB.reauthenticateWithPopup(u,pv);
+}
+function excluirConta(){
+  var u=C.auth && C.auth.currentUser; if(!u) return;
+  if(!navigator.onLine) return showErr("Sem internet. Conecte-se para excluir a conta.");
+  ocupado(true); showErr("Confirmando…");
+  var apagou=false;
+  confirmarIdentidade(u).then(function(){
+    showErr("Apagando seus dados…");
+    return apagarDadosDaConta(u.uid);
+  }).then(function(){
+    apagou=true;
+    return FB.deleteUser(u);
+  }).then(function(){
+    limparAparelho("Conta excluída. Seus dados foram apagados.");
+  }).catch(function(e){
+    console.warn(e); ocupado(false);
+    var c=(e&&e.code)||"";
+    if(c==="senha-vazia") return showErr("Digite sua senha.","cSenha");
+    var m = c==="auth/requires-recent-login" || c==="auth/popup-blocked" || c==="auth/operation-not-supported-in-this-environment"
+      ? "Por segurança, o Google precisa confirmar que é você. Saia da conta, entre de novo e, em até 5 minutos, volte aqui para excluir."
+      : c==="auth/user-mismatch" ? "Você entrou com outra conta do Google. Use a mesma conta que quer excluir."
+      : c.indexOf("auth/")===0 ? authErro(e)
+      : "Não foi possível apagar tudo ("+(c||"erro")+"). Confira a internet e tente de novo.";
+    if(m) showErr((apagou?"Seus dados foram apagados, mas o login ainda não. ":"")+m);
+    if(!sync && C.auth.currentUser) mudouUsuario(C.auth.currentUser); // volta a funcionar normalmente
+  });
+}
+function apagarTodos(snap){ var ps=[]; snap.forEach(function(d){ ps.push(FB.deleteDoc(d.ref)); }); return Promise.all(ps); }
+function apagarDadosDaConta(uid){
+  pararTudo(); // nada mais é enviado nem ouvido a partir daqui
+  var db=C.db;
+  return FB.getDocs(FB.query(FB.collection(db,"grupos"),FB.where("membros","array-contains",uid))).then(function(snap){
+    var ps=[]; snap.forEach(function(d){ ps.push(sairDoGrupoNaExclusao(d.id, d.data()||{}, uid)); });
+    return Promise.all(ps);
+  }).then(function(){
+    return Promise.all(["meses","config","tokens"].map(function(c){ return FB.getDocs(FB.collection(db,"users",uid,c)).then(apagarTodos); }));
+  });
+}
+function sairDoGrupoNaExclusao(gid,g,uid){
+  var ref=FB.doc(C.db,"grupos",gid), outro=herdeiro(g,uid);
+  if(!outro){
+    if(g.dono!==uid) return FB.updateDoc(ref,{membros:FB.arrayRemove(uid)});
+    return FB.getDocs(FB.collection(C.db,"grupos",gid,"despesas")).then(apagarTodos).then(function(){ return FB.deleteDoc(ref); });
+  }
+  var up={}; up["perfis."+uid]={nome:((g.perfis||{})[uid]||{}).nome||meuNome()};
+  return FB.updateDoc(ref,up).then(function(){
+    if(g.dono!==uid) return FB.updateDoc(ref,{membros:FB.arrayRemove(uid)});
+    return FB.updateDoc(ref,{dono:outro, membros:FB.arrayRemove(uid)}).catch(function(e){
+      // Regras antigas do Firebase (sem a passagem do grupo): só sai, e o grupo continua funcionando para os outros.
+      if(e && e.code==="permission-denied") return FB.updateDoc(ref,{membros:FB.arrayRemove(uid)});
+      throw e;
+    });
+  });
+}
+/* Tira tudo do app deste aparelho: armazenamento do navegador e cópia local do banco. Depois recarrega. */
+function limparAparelho(msg){
+  try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf(LS_KEY)===0) localStorage.removeItem(k); }); }catch(e){}
+  S={months:{}}; meta={base:{}};
+  closeSheet(); ui.grupo=null;
+  var p = C.auth && C.auth.currentUser ? FB.signOut(C.auth) : Promise.resolve();
+  p.catch(function(){}).then(function(){
+    if(C.db && FB.terminate) return FB.terminate(C.db).then(function(){ return FB.clearIndexedDbPersistence(C.db); });
+  }).catch(function(e){ console.warn(e); }).then(function(){
+    try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf(LS_KEY)===0) localStorage.removeItem(k); }); sessionStorage.setItem(LS_KEY+":aviso",msg); }catch(e){}
+    location.reload();
+  });
+}
+function apagarAparelho(){
+  if(!confirm("Apagar todos os lançamentos, listas e configurações deste aparelho? Não dá para desfazer. Se quiser, faça um backup antes (aba Ano).")) return;
+  limparAparelho("Os dados deste aparelho foram apagados.");
+}
+(function(){ var a=null; try{ a=sessionStorage.getItem(LS_KEY+":aviso"); sessionStorage.removeItem(LS_KEY+":aviso"); }catch(e){} if(a) setTimeout(function(){ toast(a); },400); })();
 
 /* ---------- grupos ---------- */
 function ouvirGrupos(uid){
@@ -2350,14 +2508,21 @@ function removerMembro(u){
   var g=C.grupos[ui.grupo]; if(!g) return;
   var s=saldos(g)[u]||0;
   if(!confirm("Remover "+nomeDe(g,u)+" do grupo?"+(Math.abs(s)>0.004?"\n\nAtenção: "+nomeDe(g,u)+" ainda "+situacao(s,g).t+". As despesas continuam no grupo.":""))) return;
-  salvarNuvem(FB.updateDoc(grupoRef(g.id),{membros:FB.arrayRemove(u)}));
+  var up={membros:FB.arrayRemove(u)}; up["perfis."+u]={nome:nomeDe(g,u)};
+  salvarNuvem(FB.updateDoc(grupoRef(g.id),up));
 }
 function sairGrupo(){
   var g=C.grupos[ui.grupo]; if(!g) return;
   var s=saldos(g)[C.user.uid]||0;
   if(!confirm("Sair do grupo \""+g.nome+"\"?"+(Math.abs(s)>0.004?"\n\nVocê ainda "+situacao(s,g).t+". As despesas continuam no grupo para os outros.":"")+"\n\nPara voltar, você vai precisar de um novo convite.")) return;
-  var gid=g.id; ui.grupo=null; render();
-  salvarNuvem(FB.updateDoc(grupoRef(gid),{membros:FB.arrayRemove(C.user.uid)}).then(function(){ toast("Você saiu do grupo"); }));
+  var gid=g.id, me=C.user.uid, up={}; ui.grupo=null; render();
+  // Antes de sair, deixa no grupo só o nome (para as despesas antigas): tira e-mail e chave Pix.
+  up["perfis."+me]={nome:((g.perfis||{})[me]||{}).nome||meuNome()};
+  C.saindo=C.saindo||{}; C.saindo[gid]=1;
+  salvarNuvem(FB.updateDoc(grupoRef(gid),up).catch(function(e){ console.warn(e); })
+    .then(function(){ return FB.updateDoc(grupoRef(gid),{membros:FB.arrayRemove(me)}); })
+    .then(function(){ toast("Você saiu do grupo"); })
+    .finally(function(){ delete C.saindo[gid]; }));
 }
 function excluirGrupo(){
   var g=C.grupos[ui.grupo]; if(!g) return;
@@ -2480,6 +2645,11 @@ document.addEventListener("click",function(ev){
       break;
     case "sairConta": sairSheet(); break;
     case "sair": sair(t.dataset.apagar==="1"); break;
+    case "privacidade": privacidadeSheet(); break;
+    case "baixarDados": baixarDados(); break;
+    case "excluirContaSheet": excluirContaSheet(); break;
+    case "excluirConta": excluirConta(); break;
+    case "apagarAparelho": apagarAparelho(); break;
     /* grupos */
     case "novoGrupo": grupoSheet(null); break;
     case "editarGrupo": grupoSheet(C.grupos[ui.grupo]); break;

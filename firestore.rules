@@ -35,6 +35,11 @@ service cloud.firestore {
         || (membro() && resource.data.dono == eu()
             && mudou().hasOnly(['nome', 'tipo', 'moeda', 'perfis', 'simplificar', 'padrao', 'cats', 'convite', 'membros'])
             && eu() in request.resource.data.membros)
+        // quem criou o grupo sai (ou exclui a conta) e passa o grupo para outro membro
+        || (membro() && resource.data.dono == eu()
+            && mudou().hasOnly(['dono', 'membros'])
+            && request.resource.data.membros == resource.data.membros.removeAll([eu()])
+            && request.resource.data.dono in request.resource.data.membros)
         // membro sai do grupo
         || (membro() && mudou().hasOnly(['membros'])
             && request.resource.data.membros == resource.data.membros.removeAll([eu()]))
