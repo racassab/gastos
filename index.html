@@ -197,6 +197,14 @@ select.inp{appearance:auto}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .link{color:var(--accent);font-weight:600;text-decoration:underline;padding:4px 2px}
 .gbtn svg{width:18px;height:18px}
+.alerta{border:2px solid var(--neg);border-radius:14px;padding:12px 14px;margin-bottom:14px;font-size:.92rem}
+.alerta h3{color:var(--neg);margin:0 0 6px}
+.alerta ul{margin:6px 0 0;padding-left:20px}
+.alerta li{margin:3px 0}
+.btn.perigo{background:var(--neg);color:#fff}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.opcao{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;font-size:.93rem}
+.opcao input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent);flex:0 0 auto}
 .note-box{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:.9rem;margin-bottom:14px;overflow-wrap:anywhere}
 .back{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-weight:600;font-size:.9rem;margin:0 0 6px;padding:6px 8px 6px 0}
 .band.in{margin:0 0 16px}
@@ -557,6 +565,7 @@ function viewAno(){
     '<div class="sec"><h3>Backup</h3><p class="sub">'+(C.user ? 'Seus lançamentos estão guardados na sua conta ('+esc(C.user.email||meuNome())+') e aparecem em todo aparelho em que você entrar. Se quiser, guarde também uma cópia em arquivo. ' : 'Os dados ficam só neste aparelho. Guarde um backup de vez em quando (no Drive, no e-mail) para não perder nada se trocar de celular.'+(NUVEM_OK?' Ou entre numa conta para sincronizar automaticamente. ':' '))+lbTxt+'</p>'+
     '<div class="tools"><button class="btn sec2" data-act="backup">Fazer backup</button><button class="btn sec2" data-act="restore">Restaurar backup</button></div>'+
     '<input type="file" id="restoreInput" accept="application/json,.json" hidden></div>'+
+    '<div class="sec"><h3>Redefinir dados</h3><p class="sub">Apaga os lançamentos do controle pessoal (de um ano ou de todo o histórico) para começar do zero. Os grupos não são afetados.</p><div class="tools"><button class="btn danger" data-act="resetPessoal">Redefinir dados pessoais</button></div></div>'+
     '<div class="sec"><h3>Privacidade</h3><p class="sub">O que o app guarda, onde e quem vê. '+(C.user?'Também dá para baixar todos os seus dados ou excluir a conta.':'Também dá para apagar os dados deste aparelho.')+'</p><div class="tools"><button class="btn sec2" data-act="privacidade">Privacidade e seus dados</button></div></div>';
   return '<h2>Visão de '+ui.year+'</h2><p class="sub">Soma dos doze meses.</p>'+chart+table+
     breakdown(catItems(t.byCat,false),t.gastos,"Gastos do ano por categoria","Nenhum gasto registrado em "+ui.year+".")+
@@ -565,7 +574,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 24;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 25;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2218,6 +2227,7 @@ function viewPessoas(g,b){
   h+='<div class="sec"><h3>Categorias de despesa</h3><p class="sub">'+gcats(g).map(function(c){ return esc(c.nome); }).join(", ")+'.</p><div class="tools"><button class="btn sec2" data-act="gcatEdit">Editar categorias</button></div></div>';
   h+='<div class="sec"><h3>Grupo</h3><div class="tools"><button class="btn sec2" data-act="editarGrupo">Editar nome, tipo e moeda</button>'+
     (dono?'<button class="btn danger" data-act="excluirGrupo">Excluir grupo</button>':'<button class="btn danger" data-act="sairGrupo">Sair do grupo</button>')+'</div></div>';
+  if(dono) h+='<div class="sec"><h3>Redefinir despesas</h3><p class="sub">Apaga todas as despesas e pagamentos do grupo e zera os saldos, para todas as pessoas. As pessoas, o nome, as categorias e o link de convite continuam.</p><div class="tools"><button class="btn danger" data-act="resetGrupo">Redefinir despesas do grupo</button></div></div>';
   return h;
 }
 function salvarNuvem(p){ return p.catch(function(e){ console.warn(e); toast("Não foi possível salvar na nuvem ("+((e&&e.code)||"erro")+")."); }); }
@@ -2745,6 +2755,71 @@ function sairGrupo(){
     .then(function(){ toast("Você saiu do grupo"); })
     .finally(function(){ delete C.saindo[gid]; }));
 }
+/* ---------- redefinir dados (com confirmação "tem certeza?") ---------- */
+function resetPessoalSheet(){
+  var anoTem=Object.keys(S.months).some(function(k){ return k.slice(0,4)===String(ui.year) && hasData(k); });
+  openSheet('<h2 id="sheetTitle">Redefinir dados pessoais</h2>'+
+    '<p class="sub">Escolha o que apagar. Na próxima tela você confere tudo antes de confirmar.</p>'+
+    '<label class="opcao"><input type="radio" name="rsEsc" value="ano"'+(anoTem?' checked':'')+'><span><b>Só '+ui.year+'</b><br><span class="sub" style="margin:0">Os gastos e entradas de janeiro a dezembro de '+ui.year+'. Os outros anos ficam.</span></span></label>'+
+    '<label class="opcao"><input type="radio" name="rsEsc" value="tudo"'+(anoTem?'':' checked')+'><span><b>Todo o histórico</b><br><span class="sub" style="margin:0">Todos os gastos e entradas de todos os anos.</span></span></label>'+
+    '<label class="opcao" style="margin-top:14px"><input type="checkbox" id="rsCfg"><span>Também voltar categorias, formas de pagamento, nomes das entradas e moeda ao padrão</span></label>'+
+    '<div class="err" id="fErr"></div><div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="resetPessoalConf">Continuar</button></div>',
+    {type:"reset"});
+}
+function resetPessoalConf(){
+  var esc1=document.querySelector('#sheet input[name="rsEsc"]:checked'), tudo=esc1 && esc1.value==="tudo", cfg=document.getElementById("rsCfg").checked;
+  var ks=Object.keys(S.months).filter(function(k){ return hasData(k) && (tudo || k.slice(0,4)===String(ui.year)); });
+  var ng=0, ne=0; ks.forEach(function(k){ var m=normalize(S.months[k]); ng+=m.gastos.length; ne+=m.entradas.length; });
+  if(!ks.length && !cfg) return showErr(tudo ? "Não há lançamentos para apagar." : "Não há lançamentos em "+ui.year+". Escolha \"Todo o histórico\" ou cancele.");
+  var onde = C.user ? "Isso vale para a sua conta: os lançamentos somem de todos os aparelhos em que você entrou." : "Os lançamentos somem deste aparelho.";
+  var itens=[];
+  if(ks.length) itens.push('<b>'+ng+(ng===1?' gasto':' gastos')+'</b> e <b>'+ne+(ne===1?' entrada':' entradas')+'</b> '+(tudo?'de todo o histórico':'de '+ui.year)+' ('+ks.length+(ks.length===1?' mês':' meses')+') serão apagados.');
+  if(cfg) itens.push('Suas categorias, formas de pagamento, nomes das entradas e moeda voltam ao padrão (cores e nomes personalizados se perdem).');
+  itens.push(onde);
+  itens.push('Os grupos e as despesas deles não são afetados.');
+  itens.push('<b>Não dá para desfazer.</b> Se quiser guardar uma cópia, faça um backup antes.');
+  sheetState.esc={tudo:tudo, cfg:cfg, ks:ks};
+  var sh=document.getElementById("sheet");
+  sh.innerHTML='<div class="grab"></div><h2 id="sheetTitle">Tem certeza?</h2>'+
+    '<div class="alerta" role="alert"><h3>Isto apaga dados</h3><ul>'+itens.map(function(t){ return '<li>'+t+'</li>'; }).join("")+'</ul></div>'+
+    '<div class="tools" style="margin-bottom:14px"><button class="btn sec2" data-act="backup">Fazer backup antes</button></div>'+
+    '<label class="opcao"><input type="checkbox" id="rsOk"><span>Entendo que isso não pode ser desfeito</span></label>'+
+    '<div class="actions"><button class="btn sec2" data-act="resetPessoal">Voltar</button><button class="btn perigo" id="rsGo" data-act="resetPessoalGo" disabled>'+(ks.length?'Apagar '+(ng+ne)+(ng+ne===1?' lançamento':' lançamentos'):'Voltar ao padrão')+'</button></div>';
+  sh.scrollTop=0;
+}
+function resetPessoalGo(){
+  var e=sheetState && sheetState.esc; if(!e || !document.getElementById("rsOk").checked) return;
+  e.ks.forEach(function(k){ delete S.months[k]; });
+  if(e.cfg) CFG_CAMPOS.forEach(function(f){ delete S[f]; });
+  ui.filter=null;
+  closeSheet(); saveLocal(); render(); window.scrollTo({top:0});
+  toast(e.ks.length ? (e.tudo?"Histórico apagado":"Lançamentos de "+ui.year+" apagados") : "Configurações voltaram ao padrão");
+}
+function resetGrupoSheet(){
+  var g=C.grupos[ui.grupo]; if(!g) return;
+  var n=(C.despesas[g.id]||[]).length, pessoas=(g.membros||[]).length;
+  openSheet('<h2 id="sheetTitle">Tem certeza?</h2>'+
+    '<div class="alerta" role="alert"><h3>Redefinir as despesas de "'+esc(g.nome)+'"</h3><ul>'+
+      '<li><b>'+n+(n===1?' lançamento':' lançamentos')+'</b> (despesas e pagamentos) serão apagados.</li>'+
+      '<li>Todos os saldos voltam a zero: o app esquece quem deve para quem.</li>'+
+      '<li>Vale para '+(pessoas===1?'você':'as '+pessoas+' pessoas do grupo')+', em todos os aparelhos.</li>'+
+      '<li>As pessoas, o nome, a moeda, as categorias e o link de convite continuam.</li>'+
+      '<li><b>Não dá para desfazer.</b> Se alguém ainda deve algo, acertem antes ou anotem os saldos.</li>'+
+    '</ul></div>'+
+    '<label class="opcao"><input type="checkbox" id="rsOk"><span>Entendo que isso não pode ser desfeito</span></label>'+
+    '<div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn perigo" id="rsGo" data-act="resetGrupoGo" disabled>Apagar '+n+(n===1?' lançamento':' lançamentos')+'</button></div>',
+    {type:"resetGrupo", gid:g.id});
+}
+function resetGrupoGo(){
+  var st=sheetState; if(!st || !document.getElementById("rsOk").checked) return;
+  var gid=st.gid, g=C.grupos[gid]; if(!g) return;
+  closeSheet(); ui.gtab="despesas"; render();
+  toast("Apagando as despesas…");
+  FB.getDocs(FB.collection(C.db,"grupos",gid,"despesas")).then(apagarTodos)
+    .then(function(){ toast("Despesas do grupo apagadas. Saldos zerados."); })
+    .catch(function(e){ console.warn(e); toast("Não foi possível apagar tudo ("+((e&&e.code)||"erro")+"). Tente de novo com internet."); });
+}
+
 function excluirGrupo(){
   var g=C.grupos[ui.grupo]; if(!g) return;
   if(!confirm("Excluir o grupo \""+g.nome+"\" e todas as "+(C.despesas[g.id]||[]).length+" despesas dele, para todas as pessoas? Não dá para desfazer.")) return;
@@ -2932,6 +3007,11 @@ document.addEventListener("click",function(ev){
     case "removerMembro": removerMembro(t.dataset.u); break;
     case "sairGrupo": sairGrupo(); break;
     case "excluirGrupo": excluirGrupo(); break;
+    case "resetPessoal": if(sheetState && sheetState.type==="reset") closeSheet(); resetPessoalSheet(); break;
+    case "resetPessoalConf": resetPessoalConf(); break;
+    case "resetPessoalGo": resetPessoalGo(); break;
+    case "resetGrupo": resetGrupoSheet(); break;
+    case "resetGrupoGo": resetGrupoGo(); break;
     case "aceitarConvite": aceitarConvite(); break;
     case "recusarConvite": limparConvite(); closeSheet(); break;
   }
@@ -2960,6 +3040,7 @@ document.addEventListener("change",function(ev){
     salvarNuvem(FB.updateDoc(grupoRef(ui.grupo),{simplificar:on}));
   }
   if(ev.target.id==="fData" && sheetState && sheetState.parcOn) parcPrev(sheetState.gid&&C.grupos[sheetState.gid]?C.grupos[sheetState.gid].moeda:null);
+  if(ev.target.id==="rsOk"){ var go=document.getElementById("rsGo"); if(go) go.disabled=!ev.target.checked; }
   if(ev.target.id==="lsPadrao" && sheetState) sheetState.pIdx=+ev.target.value;
   if(ev.target.id==="gcPadrao" && sheetState) sheetState.pIdx=+ev.target.value;
   if(ev.target.id==="exFile" && ev.target.files[0] && sheetState && sheetState.type==="extrato"){ exArquivo(ev.target.files[0]); ev.target.value=""; }
