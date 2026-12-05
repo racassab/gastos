@@ -208,6 +208,13 @@ select.inp{appearance:auto}
 .note-box{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:.9rem;margin-bottom:14px;overflow-wrap:anywhere}
 .back{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-weight:600;font-size:.9rem;margin:0 0 6px;padding:6px 8px 6px 0}
 .band.in{margin:0 0 16px}
+.band .abertos{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 12px}
+.band .aberto{display:flex;align-items:baseline;gap:6px;border-radius:999px;padding:6px 11px;font-size:.82rem;background:rgba(255,255,255,.12);color:var(--band-ink);border:1px solid rgba(255,255,255,.18)}
+.band .aberto span{color:var(--band-muted)}
+.band .aberto.rec b{color:#9BE3BC}
+.band .aberto.dev b{color:#F6B2A8}
+.band .tot-acum{font-size:.85rem;color:var(--band-muted);border-top:1px solid rgba(255,255,255,.16);padding-top:10px}
+.band .tot-acum b{color:var(--band-ink);font-weight:600}
 .seg{display:flex;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:3px;margin:0 0 16px;gap:2px}
 .seg button{flex:1;padding:8px 4px;border-radius:9px;font-weight:600;font-size:.88rem;color:var(--muted);min-height:38px}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
@@ -387,7 +394,8 @@ function guilloche(){
   }
   return out+'</g></svg>';
 }
-function donut(items,total,center){
+function donut(items,total,center,fmt){
+  fmt=fmt||brl;
   var C=2*Math.PI*15.9155, acc=0, segs="";
   items.forEach(function(it){
     if(!it.value||!total) return;
@@ -398,16 +406,17 @@ function donut(items,total,center){
   if(!segs) segs='<circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--line)" stroke-width="6.5"/>';
   return '<svg viewBox="0 0 42 42" role="img" aria-label="'+esc(center)+'">'+segs+
     '<text x="21" y="20.2" text-anchor="middle" font-size="3.4" fill="var(--muted)" font-family="inherit">total</text>'+
-    '<text x="21" y="25" text-anchor="middle" font-size="'+(total>=100000?3.3:4)+'" font-weight="700" fill="var(--ink)" font-family="inherit">'+esc(brl(total).replace(/,\d\d$/,""))+'</text></svg>';
+    '<text x="21" y="25" text-anchor="middle" font-size="'+(total>=100000?3.3:4)+'" font-weight="700" fill="var(--ink)" font-family="inherit">'+esc(fmt(total).replace(/,\d\d$/,""))+'</text></svg>';
 }
-function breakdown(items,total,title,emptyMsg){
+function breakdown(items,total,title,emptyMsg,fmt){
+  fmt=fmt||brl;
   var shown = items.filter(function(i){ return i.value; });
   if(!total) return '<div class="sec"><h3>'+title+'</h3><p class="sub">'+emptyMsg+'</p></div>';
   var leg = shown.map(function(i){ return '<div><span class="dot" style="background:'+i.color+'"></span><span>'+esc(i.label)+'</span><b>'+pct(i.value,total)+'</b></div>'; }).join("");
-  var rows = items.map(function(i){ return '<tr><td><span class="dot" style="background:'+i.color+'"></span>'+esc(i.label)+'</td><td>'+brl(i.value)+'</td><td>'+pct(i.value,total)+'</td></tr>'; }).join("");
-  return '<div class="sec"><h3 style="margin-bottom:12px">'+title+'</h3><div class="chart">'+donut(shown,total,title)+'<div class="legend">'+leg+'</div></div>'+
+  var rows = items.map(function(i){ return '<tr><td><span class="dot" style="background:'+i.color+'"></span>'+esc(i.label)+'</td><td>'+fmt(i.value)+'</td><td>'+pct(i.value,total)+'</td></tr>'; }).join("");
+  return '<div class="sec"><h3 style="margin-bottom:12px">'+title+'</h3><div class="chart">'+donut(shown,total,title,fmt)+'<div class="legend">'+leg+'</div></div>'+
     '<div class="tbl-wrap"><table><thead><tr><th>Item</th><th>Total</th><th>%</th></tr></thead><tbody>'+rows+
-    '<tr class="tot"><td>Total</td><td>'+brl(total)+'</td><td>100%</td></tr></tbody></table></div></div>';
+    '<tr class="tot"><td>Total</td><td>'+fmt(total)+'</td><td>100%</td></tr></tbody></table></div></div>';
 }
 function itemsDe(kind,by){
   var l=lista(kind), seen={};
@@ -574,7 +583,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 28;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 29;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2152,11 +2161,12 @@ function mesDe(d){ return (d && (d.ref || String(d.data||"").slice(0,7))) || "";
 function nomeMesCurto(ym){ return MES_C[+ym.slice(5,7)-1].toLowerCase()+"/"+ym.slice(2,4); }
 function nomeMesLongo(ym){ return MESES[+ym.slice(5,7)-1].toLowerCase()+" de "+ym.slice(0,4); }
 function mesesDoGrupo(g){ var m={}; (C.despesas[g.id]||[]).forEach(function(d){ var k=mesDe(d); if(/^\d{4}-\d{2}$/.test(k)) m[k]=1; }); return Object.keys(m).sort().reverse(); }
-function saldos(g,mes){
+function saldos(g,mes,ate){
   var b={};
   (g.membros||[]).forEach(function(u){ b[u]=0; });
   (C.despesas[g.id]||[]).forEach(function(d){
     if(mes && mesDe(d)!==mes) return;
+    if(ate && String(d.data||"")>ate) return;   // só o que já venceu (parcelas futuras ficam de fora)
     var s=sinal(d), pg=pagosDe(d), pt=d.partes||{};
     Object.keys(pg).forEach(function(u){ b[u]=(b[u]||0)+s*(Number(pg[u])||0); });
     Object.keys(pt).forEach(function(u){ b[u]=(b[u]||0)-s*(Number(pt[u])||0); });
@@ -2240,7 +2250,7 @@ function viewGrupos(){
   var me=C.user.uid;
   var dicaNotif = notifEstado()==="off" ? '<div class="note-box" style="display:flex;align-items:center;gap:10px"><span style="flex:1">Quer receber todo dia 1 o resumo de quem deve a quem?</span><button class="btn sec2 mini" data-act="conta">Ativar</button></div>' : '';
   return dicaNotif+'<p class="sub">Toque num grupo para ver as despesas e os saldos.</p><div class="list">'+ids.map(function(id){
-    var g=C.grupos[id], t=TIPOS[g.tipo]||TIPOS.outro, s=situacao(saldos(g)[me]||0,g), n=(g.membros||[]).length;
+    var g=C.grupos[id], t=TIPOS[g.tipo]||TIPOS.outro, s=situacao(saldos(g,null,hoje())[me]||0,g), n=(g.membros||[]).length;
     return '<button class="row" data-act="abrirGrupo" data-id="'+esc(id)+'"><span class="ic" style="background:'+t.cor+'">'+esc(String(g.nome||"?").charAt(0).toUpperCase())+'</span>'+
       '<span class="tx"><span class="t" style="display:block">'+esc(g.nome)+'</span><span class="m"><span>'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</span></span></span>'+
       '<span><span class="pc '+s.c+'" style="display:block;font-size:.85rem;font-weight:600">'+s.t+'</span></span></button>';
@@ -2253,24 +2263,26 @@ function despesasOrdenadas(g){
   });
 }
 function viewGrupo(g){
-  var me=C.user.uid, b=saldos(g), meu=b[me]||0, total=0, minha=0, ent=0, t=TIPOS[g.tipo]||TIPOS.outro, n=(g.membros||[]).length;
-  (C.despesas[g.id]||[]).forEach(function(d){
-    if(d.tipo==="acerto") return;
-    if(d.tipo==="entrada"){ ent+=Number(d.valor)||0; return; }
-    total+=Number(d.valor)||0; minha+=Number((d.partes||{})[me])||0;
-  });
+  var me=C.user.uid, b=saldos(g), meuTotal=b[me]||0, hj=hoje(), meu=saldos(g,null,hj)[me]||0, t=TIPOS[g.tipo]||TIPOS.outro, n=(g.membros||[]).length;
+  var mesAtual=hj.slice(0,7), abertos=mesesDoGrupo(g).filter(function(k){ return k<=mesAtual; }).map(function(k){ return {k:k, v:saldos(g,k,hj)[me]||0}; }).filter(function(x){ return Math.abs(x.v)>0.004; });
+  var sTot=situacao(meuTotal,g), bHoje=saldos(g,null,hj);
   var h='<button class="back" data-act="voltarGrupos">‹ Todos os grupos</button>'+
     '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px"><div style="min-width:0"><h2>'+esc(g.nome)+'</h2><p class="sub">'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</p></div>'+
     '<div style="display:flex;gap:6px;flex:0 0 auto"><button class="btn sec2 mini" data-act="compartilhar" aria-label="Convidar pessoas para o grupo">Convidar</button>'+
     '<button class="btn sec2 mini" data-act="copiarLink" aria-label="Copiar link de convite">Copiar link</button></div></div>'+
-    '<section class="band in">'+guilloche()+'<div class="lbl">'+(meu>0.004?"Você tem a receber":meu<-0.004?"Você deve":"Seu saldo no grupo")+'</div>'+
-    '<div class="big">'+gm(Math.abs(meu),g)+'</div><div class="split"><div><b>'+gm(total,g)+'</b><span>Gasto pelo grupo</span></div><div><b>'+gm(minha,g)+'</b><span>Sua parte dos gastos</span></div></div>'+
-    (ent>0 ? '<div class="note">Entradas do grupo: '+gm(ent,g)+'</div>' : '')+
-    (Math.abs(meu)<=0.004 && total>0 ? '<div class="note">Você está em dia com o grupo.</div>':'')+'</section>'+
-    '<div class="seg" role="tablist">'+[["despesas","Lançamentos"],["saldos","Saldos"],["grupo","Pessoas"]].map(function(x){
+    '<section class="band in">'+guilloche()+
+    '<div class="lbl">'+(meu>0.004?"Você tem a receber até hoje":meu<-0.004?"Você deve até hoje":"Até hoje")+'</div>'+
+    '<div class="big">'+(Math.abs(meu)>0.004?gm(Math.abs(meu),g):"Em dia")+'</div>'+
+    (abertos.length ? '<div class="abertos" role="list" aria-label="Meses em aberto">'+abertos.slice(-6).reverse().map(function(x){
+        return '<button class="aberto '+(x.v>0?'rec':'dev')+'" role="listitem" data-act="gmes" data-m="'+x.k+'"><span>'+nomeMesCurto(x.k)+'</span><b>'+(x.v>0?'+':'−')+gm(Math.abs(x.v),g)+'</b></button>';
+      }).join("")+(abertos.length>6?'<button class="aberto" data-act="gmes" data-m="">+'+(abertos.length-6)+'</button>':'')+'</div>' : '')+
+    '<div class="tot-acum">Total acumulado'+(Math.abs(meuTotal-meu)>0.004?', com parcelas futuras':'')+': <b>'+(sTot.c?'você '+sTot.t:'em dia')+'</b></div>'+
+    '</section>'+
+    '<div class="seg" role="tablist">'+[["despesas","Lançamentos"],["saldos","Saldos"],["resumo","Resumo"],["grupo","Pessoas"]].map(function(x){
       return '<button role="tab" data-act="gtab" data-t="'+x[0]+'" aria-pressed="'+(ui.gtab===x[0])+'" aria-selected="'+(ui.gtab===x[0])+'">'+x[1]+'</button>'; }).join("")+'</div>';
-  if(ui.gtab==="saldos") return h+viewSaldos(g,b);
-  if(ui.gtab==="grupo") return h+viewPessoas(g,b);
+  if(ui.gtab==="saldos") return h+viewSaldos(g,bHoje,b);
+  if(ui.gtab==="grupo") return h+viewPessoas(g,bHoje);
+  if(ui.gtab==="resumo") return h+viewResumoGrupo(g);
   return h+viewDespesas(g);
 }
 function viewDespesas(g){
@@ -2306,14 +2318,44 @@ function viewDespesas(g){
     }).join("")+'</div>';
   }).join("");
 }
-function viewSaldos(g,bTotal){
-  var meses=mesesDoGrupo(g), mes=(ui.gmes && meses.indexOf(ui.gmes)>=0) ? ui.gmes : null, me=C.user.uid;
-  var b = mes ? saldos(g,mes) : bTotal;
+function viewResumoGrupo(g){
+  var me=C.user.uid, total=0, minha=0, paguei=0, ent=0, porCat={}, porMes={};
+  (C.despesas[g.id]||[]).forEach(function(d){
+    if(d.tipo==="acerto") return;
+    var v=Number(d.valor)||0, k=String(d.data||"").slice(0,7);
+    if(d.tipo==="entrada"){ ent+=v; return; }
+    var parte=Number((d.partes||{})[me])||0;
+    total+=v; minha+=parte; paguei+=Number(pagosDe(d)[me])||0;
+    var c=d.cat||"Outros"; porCat[c]=(porCat[c]||0)+v;
+    if(k){ var pm=porMes[k]||(porMes[k]={g:0,m:0}); pm.g+=v; pm.m+=parte; }
+  });
+  var fmt=function(v){ return gm(v,g); };
+  var h='<div class="sec"><h3 style="margin-bottom:10px">Resumo do grupo</h3><div class="tbl-wrap"><table><tbody>'+
+    '<tr><td>Gasto pelo grupo</td><td>'+fmt(total)+'</td></tr>'+
+    '<tr><td>Sua parte dos gastos</td><td>'+fmt(minha)+'</td></tr>'+
+    '<tr><td>Quanto você pagou</td><td>'+fmt(paguei)+'</td></tr>'+
+    (ent>0?'<tr><td>Entradas do grupo</td><td>'+fmt(ent)+'</td></tr>':'')+
+    '</tbody></table></div></div>';
+  var cs=gcats(g), vistos={}, items=cs.map(function(c){ vistos[c.nome]=1; return {label:c.nome, value:porCat[c.nome]||0, color:c.cor}; });
+  Object.keys(porCat).forEach(function(c){ if(!vistos[c]) items.push({label:c, value:porCat[c], color:SEM_LISTA}); });
+  items=items.filter(function(i){ return i.value>0.004; });
+  h+=breakdown(items,total,"Gastos por categoria","Ainda não há despesas no grupo.",fmt);
+  var ks=Object.keys(porMes).sort().reverse();
+  if(ks.length) h+='<div class="sec"><h3 style="margin-bottom:10px">Mês a mês</h3><div class="tbl-wrap"><table><thead><tr><th>Mês</th><th>Grupo</th><th>Sua parte</th></tr></thead><tbody>'+
+    ks.map(function(k){ return '<tr class="click" data-act="gmes" data-m="'+k+'"><td>'+MESES[+k.slice(5,7)-1]+' '+k.slice(0,4)+'</td><td>'+fmt(porMes[k].g)+'</td><td>'+fmt(porMes[k].m)+'</td></tr>'; }).join("")+
+    '<tr class="tot"><td>Total</td><td>'+fmt(total)+'</td><td>'+fmt(minha)+'</td></tr></tbody></table></div><p class="sub" style="margin-top:8px">Toque num mês para ver os saldos dele.</p></div>';
+  return h;
+}
+function viewSaldos(g,bHoje,bTotal){
+  var meses=mesesDoGrupo(g), mes=(ui.gmes && meses.indexOf(ui.gmes)>=0) ? ui.gmes : null, me=C.user.uid, mesAtual=hoje().slice(0,7);
+  var b = mes ? saldos(g,mes) : bHoje;
+  var futuras = Object.keys(bTotal||{}).some(function(u){ return Math.abs((bTotal[u]||0)-(bHoje[u]||0))>0.004; });
   var h='';
   if(meses.length){
     h+='<div class="filters" role="toolbar" aria-label="Período dos saldos"><button class="fchip" data-act="gmes" data-m="" aria-pressed="'+(!mes)+'">Total</button>'+
       meses.map(function(k){ return '<button class="fchip" data-act="gmes" data-m="'+k+'" aria-pressed="'+(mes===k)+'">'+nomeMesCurto(k)+'</button>'; }).join("")+'</div>';
-    h+='<p class="sub">'+(mes ? 'Só os lançamentos de '+nomeMesLongo(mes)+'. Pagamentos registrados por aqui ficam ligados a este mês, mesmo feitos depois.' : 'Somando todos os meses. Escolha um mês para ver só as contas dele.')+'</p>';
+    h+='<p class="sub">'+(mes ? 'Só os lançamentos de '+nomeMesLongo(mes)+'. Pagamentos registrados por aqui ficam ligados a este mês, mesmo feitos depois.'+(mes>mesAtual?' Este mês ainda não chegou: são parcelas futuras.':'')
+      : 'Tudo o que já venceu, somando todos os meses até hoje.'+(futuras?' As parcelas de meses futuros só entram quando chegar o mês delas.':'')+' Escolha um mês para ver só as contas dele.')+'</p>';
   }
   var us=pessoas(g); Object.keys(b).forEach(function(u){ if(us.indexOf(u)<0 && Math.abs(b[u])>0.004) us.push(u); });
   h+='<div class="sec"><h3 style="margin-bottom:10px">Saldo de cada pessoa'+(mes?' em '+nomeMesCurto(mes):'')+'</h3><div class="list">'+us.map(function(u){
@@ -2334,8 +2376,9 @@ function viewSaldos(g,bTotal){
   }).join("")+'</div><p class="sub" style="margin-top:8px">Se foi pago só uma parte, registre o valor que foi pago; o resto continua aparecendo aqui.</p>';
   h+='<div class="tools" style="margin-top:12px"><button class="btn sec2" data-act="novoAcerto" data-ref="'+(mes||"")+'">Registrar outro pagamento</button></div></div>';
   // mês a mês: o que ficou em aberto em cada mês
-  if(!mes && meses.length){
-    h+='<div class="sec"><h3 style="margin-bottom:6px">Mês a mês</h3><p class="sub">Quanto ficou em aberto nas contas de cada mês. Toque num mês para ver e acertar.</p><div class="list">'+meses.map(function(k){
+  var passados=meses.filter(function(k){ return k<=mesAtual; });
+  if(!mes && passados.length){
+    h+='<div class="sec"><h3 style="margin-bottom:6px">Mês a mês</h3><p class="sub">Quanto ficou em aberto nas contas de cada mês. Toque num mês para ver e acertar.</p><div class="list">'+passados.map(function(k){
       var bm=saldos(g,k), aberto=0; Object.keys(bm).forEach(function(u){ if(bm[u]>0) aberto+=bm[u]; });
       var s=situacao(bm[me]||0,g);
       return '<button class="row" data-act="gmes" data-m="'+k+'"><span class="tx"><span class="t" style="display:block">'+MESES[+k.slice(5,7)-1]+' de '+k.slice(0,4)+'</span><span class="m"><span>'+(aberto>0.004?gm(aberto,g)+' em aberto no grupo':'tudo acertado')+'</span></span></span>'+
