@@ -434,6 +434,7 @@ function render(){
   else if(ui.tab==="grupos" && ui.grupo && C.grupos[ui.grupo] && ui.gtab==="despesas"){ fab.hidden=false; fab.innerHTML=plus()+"Nova despesa"; fab.dataset.act="novaDespesa"; }
   else fab.hidden=true;
   statusNuvem();
+  syncVoltar();
 }
 function plus(){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'; }
 
@@ -564,6 +565,27 @@ function viewAno(){
 
 /* ---------- folha (formulários) ---------- */
 var sheetState=null, lastFocus=null;
+
+/* ---------- botão voltar do celular ----------
+   Enquanto houver algo para "voltar" (uma janela aberta, um grupo aberto ou uma aba
+   diferente de Gastos), o app mantém uma entrada extra no histórico. O voltar do
+   celular consome essa entrada e o app desfaz um passo, em vez de fechar. */
+var voltando=false;
+function precisaVoltar(){ return !!sheetState || ui.tab!=="gastos"; }
+function temGuarda(){ return !!(history.state && history.state.voltar); }
+function syncVoltar(){
+  if(voltando) return;
+  if(precisaVoltar() && !temGuarda()) history.pushState({voltar:1},"");
+  else if(!precisaVoltar() && temGuarda()){ voltando=true; history.back(); }
+}
+window.addEventListener("popstate",function(){
+  if(voltando){ voltando=false; syncVoltar(); return; }
+  if(sheetState){ closeSheet(); }
+  else if(ui.tab==="grupos" && ui.grupo){ ui.grupo=null; render(); window.scrollTo({top:0}); }
+  else if(ui.tab!=="gastos"){ ui.tab="gastos"; ui.filter=null; render(); window.scrollTo({top:0}); }
+  syncVoltar();
+});
+if(temGuarda()) history.replaceState(null,"");
 function openSheet(html,state){
   sheetState=state; lastFocus=document.activeElement;
   var s=document.getElementById("sheet");
@@ -572,12 +594,14 @@ function openSheet(html,state){
   s.classList.add("on");
   var f=s.querySelector("[autofocus]")||s.querySelector("input,button");
   setTimeout(function(){ if(f) f.focus(); },60);
+  syncVoltar();
 }
 function closeSheet(){
   document.getElementById("scrim").classList.remove("on");
   document.getElementById("sheet").classList.remove("on");
   sheetState=null;
   if(lastFocus && lastFocus.focus && document.body.contains(lastFocus)) lastFocus.focus();
+  syncVoltar();
 }
 function chipGroup(kind,sel){
   var l=lista(kind).slice(), h='<div class="chips" role="radiogroup">';
