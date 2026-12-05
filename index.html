@@ -480,7 +480,7 @@ function renderBand(){
 function dayLabel(d){
   if(!d) return "Sem data";
   var p=d.split("-"); var dt=new Date(Date.UTC(+p[0],+p[1]-1,+p[2]));
-  var s=dt.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"});
+  var s=dt.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"});
   return s.charAt(0).toUpperCase()+s.slice(1);
 }
 
@@ -593,7 +593,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 32;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 33;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
