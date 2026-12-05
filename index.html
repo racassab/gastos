@@ -1605,19 +1605,24 @@ function sair(apagar){
 
 /* ---------- privacidade e direitos de quem usa (LGPD): aviso, baixar meus dados, excluir conta ---------- */
 function privItem(t,x){ return '<h3 style="margin:16px 0 4px;font-size:1rem">'+t+'</h3><p class="sub" style="margin:0">'+x+'</p>'; }
+var PRIV_VERSAO = "Versão 2, de 5 de dezembro de 2026";
 function privacidadeSheet(){
   var R=window.GASTOS_RESPONSAVEL||{}, quem=R.nome?'<b>'+esc(R.nome)+'</b>':'quem te mandou o link do app';
   var contato=R.contato?' Dúvidas ou pedidos sobre seus dados: <b>'+esc(R.contato)+'</b>.':'';
   var h='<h2 id="sheetTitle">Privacidade e seus dados</h2>'+
-    '<p class="sub" style="margin:0">Como o app trata seus dados, em poucas palavras.</p>'+
-    privItem('Quem cuida','Este app é mantido por '+quem+', para uso pessoal e de amigos, sem fins lucrativos. É quem responde pelos dados guardados na nuvem.'+contato)+
-    privItem('Sem conta','Tudo fica só neste aparelho, no armazenamento do navegador. Nada é enviado para a internet.')+
-    privItem('Com conta','Ficam guardados: seu nome e e-mail; seus gastos, entradas, categorias e formas de pagamento; a chave Pix, se você cadastrar; os grupos de que você participa e as despesas deles; e, se você ativar as notificações, um código de cada aparelho para enviar o resumo mensal.')+
+    '<p class="sub" style="margin:0">Como o app trata seus dados, em poucas palavras, de acordo com a Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018). '+PRIV_VERSAO+'.</p>'+
+    privItem('Quem cuida','Este app é mantido por '+quem+', para uso pessoal e de amigos, sem fins lucrativos. É o controlador dos dados, ou seja, quem decide como eles são tratados e responde por eles.'+contato)+
+    privItem('Para quem é','O app é destinado a maiores de 18 anos.')+
+    privItem('Sem conta','Tudo fica só neste aparelho, no armazenamento do navegador. Nada é enviado para a internet. Extratos de banco importados também são lidos só no aparelho.')+
+    privItem('Com conta','Ficam guardados: seu nome e e-mail; seus gastos, entradas, categorias e formas de pagamento; a chave Pix, se você cadastrar; os grupos de que você participa e as despesas deles; e, se você ativar as notificações, um código de cada aparelho e a descrição dele (modelo e navegador), para enviar o resumo mensal e você saber quais aparelhos estão ligados.')+
     privItem('Para quê','Só para o app funcionar: sincronizar seus aparelhos, dividir despesas nos grupos e mandar o resumo do mês. Seus dados não são vendidos, não são usados para publicidade e não são passados para outras empresas. O app não tem rastreamento nem estatísticas de uso.')+
-    privItem('Onde','No Firebase, um serviço do Google. O banco de dados fica em São Paulo. O login (nome, e-mail e senha) fica na infraestrutura do Google, que pode estar fora do Brasil. Ninguém vê sua senha, nem quem mantém o app.')+
+    privItem('Com que base','Os dados são tratados para prestar o serviço que você pede ao criar a conta e usar o app (art. 7º, V, da LGPD). Por isso não é pedido um consentimento à parte. Sem esses dados, a conta e os grupos não funcionam; o controle sem conta continua disponível.')+
+    privItem('Onde','No Firebase, um serviço do Google, que atua como operador: trata os dados só para fazer o app funcionar, seguindo os termos de tratamento de dados do Firebase. O banco de dados fica em São Paulo. O login (nome, e-mail e senha) fica na infraestrutura do Google, que pode estar fora do Brasil; essa transferência é necessária para prestar o serviço (art. 33, IX, da LGPD). Ninguém vê sua senha, nem quem mantém o app.')+
     privItem('Quem vê','Seu controle pessoal: só você. Num grupo, os outros membros veem seu nome, seu e-mail, sua chave Pix (se tiver) e as despesas do grupo. Quem administra o projeto no Firebase tem acesso técnico ao banco de dados e só o usa para manter o app funcionando ou resolver um problema que você pedir.')+
     privItem('Por quanto tempo','Enquanto sua conta existir. Ao excluir a conta, os dados são apagados na hora.')+
-    privItem('Seus direitos','Você pode ver e corrigir seus dados no próprio app, baixar uma cópia de tudo e excluir a conta quando quiser. Ao sair de um grupo ou excluir a conta, seu e-mail e sua chave Pix são retirados do grupo. Seu nome continua nas despesas antigas, para que as contas dos outros membros continuem certas.')+
+    privItem('Seus direitos','A LGPD (art. 18) garante que você pode: confirmar que seus dados são tratados e ter acesso a eles; corrigir o que estiver errado; levar seus dados para outro serviço; pedir a eliminação; e saber com quem eles são compartilhados. No app, você corrige seus dados direto, baixa uma cópia de tudo e exclui a conta quando quiser. Para o resto (por exemplo, trocar o e-mail da conta), escreva para o contato acima: a resposta vem em até 15 dias. Se não ficar satisfeito, você pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD), em gov.br/anpd.')+
+    privItem('Grupos e exclusão','Ao sair de um grupo ou excluir a conta, seu e-mail e sua chave Pix são retirados do grupo. Seu nome continua nas despesas antigas, para que as contas dos outros membros continuem certas.')+
+    privItem('Mudanças','Se este aviso mudar, a versão e a data no início são atualizadas.')+
     '<div class="stack" style="margin-top:18px">'+
     (C.user
       ? '<button class="btn sec2" data-act="baixarDados">Baixar todos os meus dados</button><button class="btn danger" data-act="excluirContaSheet">Excluir minha conta</button>'

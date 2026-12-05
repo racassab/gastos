@@ -56,10 +56,11 @@ COMO FUNCIONA
   deixa baixar todos os dados da conta num arquivo e excluir a conta. Ao excluir, o app apaga os dados
   pessoais e o login, apaga os grupos em que a pessoa está sozinha, passa os grupos que ela criou para
   outro membro e tira e-mail e chave Pix dos grupos (o nome fica nas despesas antigas, para os saldos).
+  Ao mudar o texto do aviso, atualize PRIV_VERSAO no index.html.
   O nome e o e-mail de quem responde pelos dados ficam no fim do firebase-config.js (GASTOS_RESPONSAVEL).
   IMPORTANTE: para passar o grupo adiante, publique de novo o firestore.rules (passo 4, aba Regras).
 
 ATUALIZANDO O APP
-Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v19" no sw.js
-(por exemplo para "gastos-v20"), para os celulares baixarem a atualização.
+Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v20" no sw.js
+(por exemplo para "gastos-v21"), para os celulares baixarem a atualização.
 O firebase-config.js é sempre buscado na internet primeiro, então mudar só ele não exige isso.
