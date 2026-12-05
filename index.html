@@ -488,7 +488,7 @@ function viewGastos(){
   }).join("")+editarListas();
 }
 function editarListas(){
-  return '<div class="quick" style="margin-top:20px"><button class="chip" data-act="exImport">Importar extrato do banco</button><button class="chip" data-act="editLista" data-k="cat">Editar categorias</button><button class="chip" data-act="editLista" data-k="met">Editar formas de pagamento</button></div>';
+  return '<div class="quick" style="margin-top:20px"><button class="chip" data-act="exImport" data-m="conta">Importar extrato da conta</button><button class="chip" data-act="exImport" data-m="fatura">Importar fatura do cartão</button><button class="chip" data-act="editLista" data-k="cat">Editar categorias</button><button class="chip" data-act="editLista" data-k="met">Editar formas de pagamento</button></div>';
 }
 function rowGasto(g){
   var c=g.cat||padrao("cat"), col=catColor(c);
@@ -560,7 +560,7 @@ function viewAno(){
   var lbTxt = lb ? "Último backup em "+new Date(lb).toLocaleDateString("pt-BR")+"." : "Você ainda não fez nenhum backup.";
   var tools='<div class="sec"><h3>Moeda</h3><p class="sub">Muda o símbolo usado em todo o app. Os valores já registrados não são convertidos: R$ 100 passa a aparecer como US$ 100.</p><div class="chips" role="radiogroup" aria-label="Moeda">'+
     Object.keys(MOEDAS).map(function(c){ return '<button class="chip" role="radio" data-act="moeda" data-c="'+c+'" aria-pressed="'+(moeda()===c)+'" aria-checked="'+(moeda()===c)+'"><b>'+MOEDAS[c].sym+'</b> '+MOEDAS[c].nome+'</button>'; }).join("")+'</div></div>'+
-    '<div class="sec"><h3>Importar extrato</h3><p class="sub">Suba o extrato do banco (OFX, Excel ou CSV) e as entradas e saídas entram nos meses certos, já com categoria e forma de pagamento sugeridas.</p><div class="tools"><button class="btn sec2" data-act="exImport">Importar extrato do banco</button></div></div>'+
+    '<div class="sec"><h3>Importar do banco</h3><p class="sub">Suba o extrato da conta e as faturas do cartão (OFX, Excel ou CSV). Os lançamentos entram nos meses certos, já com categoria e forma de pagamento sugeridas. Sem a fatura, o pagamento dela conta como um gasto só; com a fatura, ele é trocado pelas compras detalhadas, e as parcelas entram nos meses seguintes.</p><div class="tools"><button class="btn sec2" data-act="exImport" data-m="conta">Importar extrato da conta</button><button class="btn sec2" data-act="exImport" data-m="fatura">Importar fatura do cartão</button></div></div>'+
     '<div class="sec"><h3>Exportar</h3><p class="sub">Todos os lançamentos de '+ui.year+' numa planilha CSV que abre no Excel.</p><div class="tools"><button class="btn sec2" data-act="export">Exportar CSV de '+ui.year+'</button></div></div>'+
     '<div class="sec"><h3>Backup</h3><p class="sub">'+(C.user ? 'Seus lançamentos estão guardados na sua conta ('+esc(C.user.email||meuNome())+') e aparecem em todo aparelho em que você entrar. Se quiser, guarde também uma cópia em arquivo. ' : 'Os dados ficam só neste aparelho. Guarde um backup de vez em quando (no Drive, no e-mail) para não perder nada se trocar de celular.'+(NUVEM_OK?' Ou entre numa conta para sincronizar automaticamente. ':' '))+lbTxt+'</p>'+
     '<div class="tools"><button class="btn sec2" data-act="backup">Fazer backup</button><button class="btn sec2" data-act="restore">Restaurar backup</button></div>'+
@@ -574,7 +574,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 26;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 27;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -944,14 +944,14 @@ function exTabela(rows){
   rows=(rows||[]).filter(function(r){ return r && r.some(function(c){ return String(c==null?"":c).trim(); }); });
   if(rows.length<2) return null;
   var norm=function(c){ return String(c==null?"":c).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(); };
-  var hi=-1, h, iData, iDesc, iVal, iCred, iDeb, iTipo, iCat, iTrans, titular="";
+  var hi=-1, h, iData, iDesc, iVal, iCred, iDeb, iTipo, iCat, iTrans, iParc, titular="";
   for(var r=0; r<Math.min(rows.length,40) && hi<0; r++){
     h=rows[r].map(norm);
     var col=function(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; };
     iData=col(/^(data|date|dt)\b/); iDesc=col(/descri|title|histori|lancamento|estabelec|memo|detalhe|titulo|^nome/);
     iVal=col(/^(valor|amount|value|quantia|montante)/); iCred=col(/credito|^credit|entrada/); iDeb=col(/debito|^debit|saida/);
     iTipo=col(/^(tipo|d\/c|c\/d|dc|cd|natureza|operacao)$/);
-    iCat=col(/^categoria/); iTrans=col(/^(transacao|tipo de transacao|tipo de lancamento|tipo da transacao)/);
+    iCat=col(/^categoria/); iParc=col(/^(parcela|parcelas|n parcela|num parcela)/); iTrans=col(/^(transacao|tipo de transacao|tipo de lancamento|tipo da transacao)/);
     if(!titular) rows[r].forEach(function(c,ci){ if(/^(cliente|titular|nome do cliente|correntista)\s*:?$/.test(norm(c))){ for(var cj=ci+1;cj<rows[r].length;cj++){ var v2=String(rows[r][cj]==null?"":rows[r][cj]).trim(); if(v2){ titular=v2; break; } } } });
     if(iDesc===iData) iDesc=col(/descri|title|histori|estabelec|memo|detalhe|titulo|^nome/);
     if(iData>=0 && iDesc>=0 && (iVal>=0 || iCred>=0 || iDeb>=0)) hi=r;
@@ -970,7 +970,7 @@ function exTabela(rows){
     var desc=String(rw[iDesc]==null?"":rw[iDesc]).trim(); if(!desc) return;
     if(/^saldo (diario|do dia|anterior|final|atual|disponivel|em conta)\b/.test(norm(desc))) return;   // linhas de saldo não são lançamentos
     var cel=function(i){ return i>=0 && rw[i]!=null ? String(rw[i]).trim() : ""; };
-    out.push({data:d, desc:desc, valor:v, tipo:"", trans:cel(iTrans), bcat:cel(iCat)});
+    out.push({data:d, desc:desc, valor:v, tipo:"", trans:cel(iTrans), bcat:cel(iCat), parcCol:cel(iParc)});
   });
   return {linhas:out, cartao:cartao, titular:titular};
 }
@@ -1207,14 +1207,19 @@ function exSugerirEntrada(l,hist){
   if(pp && pp.fraco) return {ent:pp.nome, origem:"parecido"};
   return {ent:""};
 }
-function exSheet(){
-  openSheet('<h2 id="sheetTitle">Importar extrato do banco</h2>'+
-    '<p class="sub">As saídas viram gastos e as entradas viram entradas, cada uma no mês da sua data. O app sugere a categoria e a forma de pagamento pela descrição do banco, e você confere antes de salvar.</p>'+
-    '<div class="note-box"><b>Como baixar:</b> no app ou site do banco, procure <b>Extrato → Exportar</b> e escolha <b>OFX</b> (às vezes chamado "Money" ou "Quicken"), <b>Excel</b> (XLSX ou XLS) ou <b>CSV</b>. '+
-    'No Nubank, serve o CSV do extrato da conta ou da fatura do cartão. Arquivos em PDF não funcionam.</div>'+
+function exSheet(modo){
+  modo = modo==="fatura" ? "fatura" : "conta";
+  var fat = modo==="fatura";
+  openSheet('<h2 id="sheetTitle">'+(fat?'Importar fatura do cartão':'Importar extrato da conta')+'</h2>'+
+    '<div class="seg" role="tablist" style="margin-bottom:12px"><button role="tab" data-act="exModo" data-m="conta" aria-pressed="'+!fat+'" aria-selected="'+!fat+'">Extrato da conta</button><button role="tab" data-act="exModo" data-m="fatura" aria-pressed="'+fat+'" aria-selected="'+fat+'">Fatura do cartão</button></div>'+
+    (fat
+      ? '<p class="sub">Cada compra da fatura vira um gasto, com categoria sugerida. Compras parceladas ("Parcela 2/10") são reconhecidas e as parcelas seguintes já entram nos próximos meses. Se o pagamento desta fatura já veio pelo extrato da conta, o app oferece trocá-lo pelas compras detalhadas, para não contar duas vezes.</p>'+
+        '<div class="note-box"><b>Como baixar:</b> no app ou site do cartão, abra a <b>fatura</b> e procure <b>Exportar</b> ou <b>Baixar</b>, em <b>OFX</b>, <b>Excel</b> ou <b>CSV</b>. No Nubank, serve o CSV da fatura. Arquivos em PDF não funcionam.</div>'
+      : '<p class="sub">As saídas viram gastos e as entradas viram entradas, cada uma no mês da sua data. O pagamento da fatura do cartão conta como um gasto, até você importar a fatura detalhada.</p>'+
+        '<div class="note-box"><b>Como baixar:</b> no app ou site do banco, procure <b>Extrato → Exportar</b> e escolha <b>OFX</b> (às vezes chamado "Money" ou "Quicken"), <b>Excel</b> (XLSX ou XLS) ou <b>CSV</b>. Arquivos em PDF não funcionam.</div>')+
     '<input type="file" id="exFile" accept=".ofx,.qfx,.csv,.txt,.xlsx,.xls,application/x-ofx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>'+
     '<div class="err" id="fErr"></div>'+
-    '<div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="exEscolher">Escolher arquivo</button></div>',{type:"extrato"});
+    '<div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="exEscolher">Escolher arquivo</button></div>',{type:"extrato", modo:modo});
 }
 function exArquivo(file){
   var rd=new FileReader();
@@ -1236,62 +1241,140 @@ function exArquivo(file){
   rd.onerror=function(){ showErr("Não consegui ler o arquivo."); };
   rd.readAsArrayBuffer(file);
 }
+/* parcela escrita na descrição ou numa coluna: "Parcela 2/10", "PARC 02/10", "2 de 10", "(2/10)", "LOJA 02/10" */
+function exParcela(desc,col){
+  var tenta=function(s,res){
+    for(var k=0;k<res.length;k++){ var m=s.match(res[k]); if(m){ var i=+m[1], n=+m[2]; if(n>=2 && n<=60 && i>=1 && i<=n) return {i:i, n:n, txt:m[0]}; } }
+    return null;
+  };
+  var c=String(col||"").trim();
+  if(c){ var pc=tenta(c,[/(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/i]); if(pc) return {i:pc.i, n:pc.n, limpo:String(desc||"").trim()}; }
+  var d=String(desc||"");
+  var p=tenta(d,[/parc(?:ela)?s?\.?\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/i, /(\d{1,2})\s*(?:ª|a)?\s*parcela\s*de\s*(\d{1,2})/i, /\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\)/, /(?:^|\s)(\d{1,2})\s*\/\s*(\d{1,2})\s*$/, /(?:^|\s)(\d{1,2})\s+de\s+(\d{1,2})\s*$/i]);
+  if(!p) return null;
+  return {i:p.i, n:p.n, limpo:d.replace(p.txt," ").replace(/\s*[-–—|·]\s*$/,"").replace(/\s+/g," ").trim()};
+}
+function exSomarMeses(ym,k){ var y=+ym.slice(0,4), m=+ym.slice(5,7)-1+k; y+=Math.floor(m/12); m=((m%12)+12)%12; return {y:y, m:m}; }
 function exProcessar(r){
     var bt=document.querySelector('#sheet [data-act="exEscolher"]'); if(bt){ bt.disabled=false; bt.textContent="Escolher arquivo"; }
     if(!r || !r.linhas.length) return showErr("Não encontrei lançamentos nesse arquivo. Ele precisa ter colunas de data, descrição e valor (ou crédito e débito). PDF não funciona.");
-    var hist=exHistorico(), existentes={}, manuais=[];
+    var modo=(sheetState && sheetState.modo) || "conta";
+    if(r.cartao) modo="fatura";
+    var fat=modo==="fatura";
+    if(fat && !r.cartao){
+      // numa fatura as compras costumam vir positivas: se a maioria é positiva, compras = saídas
+      var pos=0, neg=0; r.linhas.forEach(function(l){ if(l.valor>0) pos++; else neg++; });
+      if(pos>neg) r.linhas.forEach(function(l){ l.valor=-l.valor; });
+    }
+    var cartaoMet = exAchar("met",["Cartão de crédito","Crédito","Cartão"]) || padrao("met");
+    var hist=exHistorico(), existentes={}, manuais=[], fatImps=[], series={}, pagFat=[];
     Object.keys(S.months).forEach(function(k){
-      normalize(S.months[k]).gastos.concat(normalize(S.months[k]).entradas).forEach(function(x){ if(x.imp) existentes[x.imp]=1; });
-      normalize(S.months[k]).gastos.forEach(function(x){ if(!x.imp && x.data) manuais.push(x); });
+      var mm=normalize(S.months[k]);
+      mm.gastos.concat(mm.entradas).forEach(function(x){ if(x.imp) existentes[x.imp]=1; });
+      mm.gastos.forEach(function(x){
+        if(!x.imp && x.data && !x.parc) manuais.push(x);
+        if(x.fatRef) fatImps.push(x.fatRef);
+        if(x.fat && x.data) pagFat.push({k:k, id:x.id, data:x.data, valor:x.valor, desc:x.desc});
+        if(x.parc && x.parc.n){
+          var sk=exNorm(x.desc)+"|"+x.parc.n, s=series[sk]||(series[sk]=[]);
+          var c=Math.round((Number(x.valor)||0)*100), achou=null;
+          s.forEach(function(z){ if(Math.abs(z.c-c)<=2 && z.id===x.parc.id) achou=z; });
+          if(!achou){ achou={id:x.parc.id, c:c, tem:{}}; s.push(achou); }
+          achou.tem[x.parc.i]=1;
+        }
+      });
     });
+    function serieDe(limpo,n,valor){
+      var s=series[exNorm(limpo)+"|"+n]||[], c=Math.round(valor*100);
+      for(var i=0;i<s.length;i++) if(Math.abs(s[i].c-c)<=2) return s[i];
+      return null;
+    }
     function jaLancado(l){
       var t=Date.parse(l.data);
       return manuais.some(function(x){ return Math.abs((Number(x.valor)||0)-Math.abs(l.valor))<0.005 && Math.abs(Date.parse(x.data)-t)<=3*864e5; });
     }
+    /* o pagamento de uma fatura cai uns 7 a 10 dias depois do fechamento (a última compra da fatura);
+       a fatura seguinte fecha uns 30 dias depois. Por isso a janela de 25 dias. */
+    function faturaCoberta(data){
+      var t=Date.parse(data);
+      return fatImps.some(function(d){ var dt=t-Date.parse(d); return dt>0 && dt<=25*864e5; });
+    }
     var vistos={};
     var titularN=r.titular ? exNorm(r.titular) : "";
+    var datas=r.linhas.filter(function(l){ return l.data; }).map(function(l){ return l.data; }).sort();
+    var refMes=datas.length ? datas[datas.length-1].slice(0,7) : "";   // mês de referência da fatura (o mais recente)
     var linhas=r.linhas.filter(function(l){ return l.data; }).map(function(l,i){
       var base=l.fitid ? "f"+l.fitid : l.data+"|"+l.desc+"|"+l.valor;
       vistos[base]=(vistos[base]||0)+1;
       var imp="x"+swHash(base+"#"+vistos[base]);
-      var saida=l.valor<0, n=exNorm(l.desc+" "+(l.trans||"")), sug=exSugerir(l,r.cartao,hist), se=saida?{ent:""}:exSugerirEntrada(l,hist);
-      var motivo="";
+      var saida=l.valor<0, n=exNorm(l.desc+" "+(l.trans||""));
+      var pc = fat && saida ? exParcela(l.desc,l.parcCol) : null;
+      var lsug = pc ? Object.assign({},l,{desc:pc.limpo}) : l;
+      var sug=exSugerir(lsug,fat,hist), se=saida?{ent:""}:exSugerirEntrada(l,hist);
+      var ehFatura = !fat && saida && /pagamento (de )?fatura|fatura do cartao|fatura cartao|pgto fatura|pag fatura|pagamento cartao de credito/.test(n);
+      var data=l.data, serie=null, motivo="", nota="";
+      if(pc){
+        if(refMes && data.slice(0,7)<refMes){ var rm=exSomarMeses(refMes,0); data=dataNoMes(l.data,rm.y,rm.m); }   // compra antiga: a parcela entra no mês da fatura
+        serie=serieDe(pc.limpo,pc.n,Math.abs(l.valor));
+      }
       if(existentes[imp]) motivo="já importado";
-      else if(r.cartao && !saida) motivo="pagamento ou estorno na fatura";
-      else if(/pagamento (de )?fatura|fatura do cartao|fatura cartao|pgto fatura|pag fatura/.test(n)) motivo="pagamento da fatura: os gastos do cartão entram pela fatura";
+      else if(fat && !saida) motivo="pagamento ou estorno na fatura";
+      else if(pc && serie && serie.tem[pc.i]) motivo="parcela "+pc.i+"/"+pc.n+" já lançada antes";
+      else if(ehFatura && faturaCoberta(l.data)) motivo="as compras desta fatura já vieram pela importação da fatura";
       else if(titularN && exNorm(l.desc)===titularN && /pix|transf|ted|doc/.test(n)) motivo="transferência entre contas suas (mesmo titular)";
       else if(/resgate|estorno|saldo anterior|saldo do dia|^saldo/.test(n)) motivo="resgate, estorno ou saldo";
-      else if(saida && jaLancado(l)) motivo="talvez você já tenha lançado à mão (mesmo valor e data próxima)";
-      return {i:i, data:l.data, desc:l.desc, nome:exLimpar(l.desc)||l.desc, valor:Math.abs(l.valor), saida:saida, cat:sug.cat, met:sug.met, aprendido:saida?sug.aprendido:se.origem==="igual", parecido:saida?sug.parecido:se.origem==="parecido", hint:saida?sug.hint:(se.hint||""), ent:se.ent||"",
-        imp:imp, dup:!!existentes[imp], on:!motivo, motivo:motivo};
+      else if(saida && !ehFatura && jaLancado(l)) motivo="talvez você já tenha lançado à mão (mesmo valor e data próxima)";
+      if(ehFatura && !motivo) nota="fatura do cartão: conta como um gasto até você importar a fatura detalhada";
+      if(pc && !motivo){
+        var futuras=0; for(var j=pc.i+1;j<=pc.n;j++) if(!(serie && serie.tem[j])) futuras++;
+        nota="parcela "+pc.i+"/"+pc.n+(futuras?(serie?"":" · as "+futuras+" seguintes entram nos próximos meses"):"");
+      }
+      var cat=sug.cat;
+      if(ehFatura) cat=exAchar("cat",["Fatura do cartão","Cartão de crédito","Cartão","Fatura"]) || padrao("cat");
+      return {i:i, data:data, desc:l.desc, nome:(pc?exLimpar(pc.limpo):exLimpar(l.desc))||l.desc, valor:Math.abs(l.valor), saida:saida, cat:cat, met:(fat||ehFatura)?cartaoMet:sug.met,
+        aprendido:saida?sug.aprendido:se.origem==="igual", parecido:saida?sug.parecido:se.origem==="parecido", hint:saida&&!ehFatura?sug.hint:(se.hint||""), ent:se.ent||"",
+        imp:imp, dup:!!existentes[imp], on:!motivo, motivo:motivo, nota:nota, fat:ehFatura, parc:pc?{i:pc.i,n:pc.n}:null, serie:serie};
     }).sort(function(a,b){ return a.data<b.data?-1:a.data>b.data?1:a.i-b.i; });
-    sheetState={type:"extrato", linhas:linhas, cartao:r.cartao};
+    // fatura: pagamentos desta fatura que já entraram pelo extrato da conta (para não contar duas vezes)
+    var subst=[], fatRef=datas.length ? datas[datas.length-1] : "";
+    if(fat && fatRef){
+      var fim=Date.parse(fatRef);
+      pagFat.forEach(function(p){ var dt=Date.parse(p.data)-fim; if(dt>=-5*864e5 && dt<=25*864e5) subst.push(Object.assign({on:true},p)); });
+    }
+    sheetState={type:"extrato", modo:modo, linhas:linhas, cartao:fat, cartaoMet:cartaoMet, subst:subst, fatRef:fatRef};
     exPrevia();
 }
 function exPrevia(){
-  var st=sheetState, L=st.linhas;
+  var st=sheetState, L=st.linhas, fat=st.modo==="fatura";
   var on=L.filter(function(l){ return l.on; }), g=on.filter(function(l){ return l.saida; }), e=on.filter(function(l){ return !l.saida; });
   var soma=function(a){ return a.reduce(function(s,l){ return s+l.valor; },0); };
   var opts=function(kind,sel){ var l=lista(kind).slice(); if(sel && !l.some(function(o){ return o.nome===sel; })) l.push({nome:sel}); return l.map(function(o){ return '<option'+(o.nome===sel?' selected':'')+'>'+esc(o.nome)+'</option>'; }).join(""); };
   var meses={}; on.forEach(function(l){ meses[l.data.slice(0,7)]=1; });
-  var h='<h2 id="sheetTitle">Conferir extrato</h2>'+
-    '<p class="sub">'+(st.cartao?'Fatura de cartão. ':'')+L.length+' lançamentos no arquivo, de '+dayLabel(L[0].data).toLowerCase()+' a '+dayLabel(L[L.length-1].data).toLowerCase()+'. '+
-    'Marcados para importar: <b>'+g.length+(g.length===1?' gasto':' gastos')+'</b> ('+brl(soma(g))+')'+(e.length?' e <b>'+e.length+(e.length===1?' entrada':' entradas')+'</b> ('+brl(soma(e))+')':'')+(Object.keys(meses).length>1?', em '+Object.keys(meses).length+' meses':'')+'.</p>'+
-    '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="exTodos" data-v="1">Marcar todos</button><button class="chip" data-act="exTodos" data-v="0">Desmarcar todos</button></div>'+
+  var sel='style="min-height:38px;padding:6px 8px;font-size:.85rem"';
+  var h='<h2 id="sheetTitle">'+(fat?'Conferir fatura':'Conferir extrato')+'</h2>'+
+    '<p class="sub">'+(fat?'Fatura do cartão. ':'')+L.length+' lançamentos no arquivo, de '+dayLabel(L[0].data).toLowerCase()+' a '+dayLabel(L[L.length-1].data).toLowerCase()+'. '+
+    'Marcados para importar: <b>'+g.length+(g.length===1?' gasto':' gastos')+'</b> ('+brl(soma(g))+')'+(e.length?' e <b>'+e.length+(e.length===1?' entrada':' entradas')+'</b> ('+brl(soma(e))+')':'')+(Object.keys(meses).length>1?', em '+Object.keys(meses).length+' meses':'')+'.</p>';
+  if(fat) h+='<div class="field"><label for="exCartao">Cartão desta fatura (forma de pagamento)</label><select class="inp" id="exCartao">'+opts("met",st.cartaoMet)+'</select></div>';
+  if(fat && st.subst.length){
+    h+='<div class="alerta" style="border-width:1px"><h3 style="color:var(--ink)">Pagamento desta fatura já lançado</h3><p class="sub" style="margin:0 0 6px">O extrato da conta trouxe o pagamento como um gasto só. Para não contar duas vezes, ele sai e as compras detalhadas entram no lugar.</p>'+
+      st.subst.map(function(p,i){ return '<label class="opcao" style="margin:6px 0 0"><input type="checkbox" data-exsub="'+i+'"'+(p.on?' checked':'')+'><span>Remover <b>'+esc(p.desc||"Fatura")+'</b> de '+p.data.split("-").reverse().join("/")+' ('+brl(p.valor)+')</span></label>'; }).join("")+'</div>';
+  }
+  h+='<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="exTodos" data-v="1">Marcar todos</button><button class="chip" data-act="exTodos" data-v="0">Desmarcar todos</button></div>'+
     '<div class="list">'+L.map(function(l,idx){
       return '<div class="row" style="flex-wrap:wrap;align-items:flex-start'+(l.on?'':';opacity:.55')+'">'+
         '<input type="checkbox" data-exon="'+idx+'"'+(l.on?' checked':'')+' style="width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:0 0 auto" aria-label="Importar '+esc(l.nome)+'">'+
-        '<span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(l.nome)+'</span><span class="m"><span>'+l.data.split("-").reverse().join("/")+'</span>'+(l.motivo?'<span>'+l.motivo+'</span>':'')+(l.aprendido?'<span>igual a lançamentos anteriores</span>':l.parecido?'<span>parecido com lançamentos anteriores</span>':'')+(l.hint && l.on?'<span>parece '+esc(l.hint)+(l.saida?' (crie essa categoria para separar)':'')+'</span>':'')+'</span></span>'+
+        '<span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(l.nome)+(l.parc?'<span class="tag">'+l.parc.i+'/'+l.parc.n+'</span>':'')+'</span><span class="m" style="white-space:normal;flex-wrap:wrap"><span>'+l.data.split("-").reverse().join("/")+'</span>'+(l.motivo?'<span>'+l.motivo+'</span>':'')+(l.nota && !l.motivo?'<span>'+esc(l.nota)+'</span>':'')+
+          (l.aprendido?'<span>igual a lançamentos anteriores</span>':l.parecido?'<span>parecido com lançamentos anteriores</span>':'')+(l.hint && l.on?'<span>parece '+esc(l.hint)+(l.saida?' (crie essa categoria para separar)':'')+'</span>':'')+'</span></span>'+
         '<span class="v'+(l.saida?'':' pos')+'">'+(l.saida?'−':'+')+brl(l.valor)+'</span>'+
-        (l.saida ? '<span style="display:flex;gap:6px;width:100%;padding-left:32px"><select class="inp" data-excat="'+idx+'" style="min-height:38px;padding:6px 8px;font-size:.85rem" aria-label="Categoria">'+opts("cat",l.cat)+'</select>'+
-          '<select class="inp" data-exmet="'+idx+'" style="min-height:38px;padding:6px 8px;font-size:.85rem" aria-label="Forma de pagamento">'+opts("met",l.met)+'</select></span>'
-          : '<span style="display:flex;gap:6px;width:100%;padding-left:32px"><select class="inp" data-exent="'+idx+'" style="min-height:38px;padding:6px 8px;font-size:.85rem" aria-label="Tipo de entrada">'+
+        (l.saida ? '<span style="display:flex;gap:6px;width:100%;padding-left:32px"><select class="inp" data-excat="'+idx+'" '+sel+' aria-label="Categoria">'+opts("cat",l.cat)+'</select>'+
+            (fat?'':'<select class="inp" data-exmet="'+idx+'" '+sel+' aria-label="Forma de pagamento">'+opts("met",l.met)+'</select>')+'</span>'
+          : '<span style="display:flex;gap:6px;width:100%;padding-left:32px"><select class="inp" data-exent="'+idx+'" '+sel+' aria-label="Tipo de entrada">'+
             '<option value=""'+(l.ent?'':' selected')+'>Nome do banco: '+esc(l.nome.length>28?l.nome.slice(0,28)+'…':l.nome)+'</option>'+
             exNomesEntrada().concat(l.ent && exNomesEntrada().indexOf(l.ent)<0?[l.ent]:[]).map(function(nm){ return '<option'+(nm===l.ent?' selected':'')+'>'+esc(nm)+'</option>'; }).join("")+
           '</select></span>')+
         '</div>';
     }).join("")+'</div>'+
-    '<p class="sub" style="margin-top:10px">Importar o mesmo extrato de novo não duplica: o que já entrou aparece desmarcado.</p>'+
+    '<p class="sub" style="margin-top:10px">Importar o mesmo arquivo de novo não duplica: o que já entrou aparece desmarcado.</p>'+
     '<div class="err" id="fErr"></div><div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="exImportar">Importar '+on.length+'</button></div>';
   var sh=document.getElementById("sheet"), top=sh.scrollTop; sh.innerHTML='<div class="grab"></div>'+h; sh.scrollTop=top;
 }
@@ -1300,21 +1383,47 @@ function exLer(){
   document.querySelectorAll("#sheet [data-excat]").forEach(function(s){ st.linhas[+s.dataset.excat].cat=s.value; });
   document.querySelectorAll("#sheet [data-exmet]").forEach(function(s){ st.linhas[+s.dataset.exmet].met=s.value; });
   document.querySelectorAll("#sheet [data-exent]").forEach(function(s){ st.linhas[+s.dataset.exent].ent=s.value; });
+  document.querySelectorAll("#sheet [data-exsub]").forEach(function(s){ st.subst[+s.dataset.exsub].on=s.checked; });
+  var c=document.getElementById("exCartao"); if(c) st.cartaoMet=c.value;
   return st;
 }
 function exImportar(){
-  var st=exLer(), on=st.linhas.filter(function(l){ return l.on; });
+  var st=exLer(), on=st.linhas.filter(function(l){ return l.on; }), fat=st.modo==="fatura";
   if(!on.length) return showErr("Nenhum lançamento marcado.");
-  var ng=0, ne=0, meses={};
+  var ng=0, ne=0, nf=0, meses={};
   on.forEach(function(l){
     var k=l.data.slice(0,7), m=ensureMonth(k); meses[k]=1;
-    if(l.saida){ m.gastos.push({id:uid(), valor:l.valor, cat:l.cat, met:l.met, desc:l.nome, data:l.data, obs:"", imp:l.imp}); ng++; }
-    else { m.entradas.push({id:uid(), nome:l.ent||l.nome, valor:l.valor, imp:l.imp, orig:l.desc}); ne++; }
+    if(!l.saida){ m.entradas.push({id:uid(), nome:l.ent||l.nome, valor:l.valor, imp:l.imp, orig:l.desc}); ne++; return; }
+    var met=fat ? st.cartaoMet : l.met;
+    var g={id:uid(), valor:l.valor, cat:l.cat, met:met, desc:l.nome, data:l.data, obs:"", imp:l.imp};
+    if(fat){ g.fatImp=true; g.fatRef=st.fatRef; }
+    if(l.fat) g.fat=true;
+    if(l.parc){
+      var pid=l.serie ? l.serie.id : uid();
+      g.parc={id:pid, i:l.parc.i, n:l.parc.n};
+      m.gastos.push(g); ng++;
+      for(var j=l.parc.i+1;j<=l.parc.n;j++){
+        if(l.serie && l.serie.tem[j]) continue;
+        var ym=exSomarMeses(k,j-l.parc.i), kk=key(ym.y,ym.m);
+        ensureMonth(kk).gastos.push({id:uid(), valor:l.valor, cat:l.cat, met:met, desc:l.nome, data:dataNoMes(l.data,ym.y,ym.m), obs:"", parc:{id:pid, i:j, n:l.parc.n}});
+        nf++;
+      }
+      return;
+    }
+    m.gastos.push(g); ng++;
+  });
+  var tirados=0;
+  (st.subst||[]).forEach(function(p){
+    if(!p.on || !S.months[p.k]) return;
+    var mm=ensureMonth(p.k), antes=mm.gastos.length;
+    mm.gastos=mm.gastos.filter(function(x){ return x.id!==p.id; });
+    tirados+=antes-mm.gastos.length;
   });
   var ks=Object.keys(meses).sort(), ult=ks[ks.length-1];
   ui.year=+ult.slice(0,4); ui.month=+ult.slice(5,7)-1; ui.tab="gastos"; ui.filter=null;
   closeSheet(); saveLocal(); render(); window.scrollTo({top:0});
-  toast(ng+(ng===1?" gasto":" gastos")+(ne?" e "+ne+(ne===1?" entrada":" entradas"):"")+" importados"+(ks.length>1?" em "+ks.length+" meses":""));
+  toast(ng+(ng===1?" gasto":" gastos")+(ne?" e "+ne+(ne===1?" entrada":" entradas"):"")+" importados"+(ks.length>1?" em "+ks.length+" meses":"")+
+    (nf?"; "+nf+(nf===1?" parcela futura lançada":" parcelas futuras lançadas"):"")+(tirados?"; pagamento da fatura trocado pelas compras":""));
 }
 
 /* ---------- exportação ---------- */
@@ -2972,7 +3081,8 @@ document.addEventListener("click",function(ev){
     case "gcDel": var g4=gcRead(), di4=+t.dataset.i; g4.rows.splice(di4,1); if(g4.pIdx===di4) g4.pIdx=0; else if(g4.pIdx>di4) g4.pIdx--; gcatSheet(g4.rows,null); break;
     case "gcSave": gcSave(); break;
     case "swImport": swSheet(); break;
-    case "exImport": exSheet(); break;
+    case "exImport": exSheet(t.dataset.m); break;
+    case "exModo": if(sheetState && sheetState.type==="extrato" && sheetState.modo!==t.dataset.m){ closeSheet(); exSheet(t.dataset.m); } break;
     case "exEscolher": document.getElementById("exFile").click(); break;
     case "exImportar": exImportar(); break;
     case "exTodos": var sx=exLer(); sx.linhas.forEach(function(l){ l.on = t.dataset.v==="1" && !l.dup; }); exPrevia(); break;
