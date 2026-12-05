@@ -60,6 +60,6 @@ COMO FUNCIONA
   IMPORTANTE: para passar o grupo adiante, publique de novo o firestore.rules (passo 4, aba Regras).
 
 ATUALIZANDO O APP
-Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v18" no sw.js
-(por exemplo para "gastos-v19"), para os celulares baixarem a atualização.
+Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v19" no sw.js
+(por exemplo para "gastos-v20"), para os celulares baixarem a atualização.
 O firebase-config.js é sempre buscado na internet primeiro, então mudar só ele não exige isso.

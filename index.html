@@ -1776,12 +1776,18 @@ function ouvirGrupos(uid){
     tratarConvite();
   }, function(e){ console.warn(e); }));
 }
-function ouvirDespesas(g){
-  C.gUnsubs[g]=FB.onSnapshot(FB.collection(C.db,"grupos",g,"despesas"),function(snap){
+function ouvirDespesas(g,tent){
+  tent=tent||0;
+  var un=FB.onSnapshot(FB.collection(C.db,"grupos",g,"despesas"),function(snap){
     var a=[]; snap.forEach(function(d){ a.push(Object.assign({},d.data(),{id:d.id})); });
     C.despesas[g]=a;
     if(ui.tab==="grupos") renderSemFolha();
-  }, function(e){ console.warn(e); });
+  }, function(e){
+    console.warn(e);
+    // Grupo recém-criado (ou recém-entrado): o Firebase recusa a leitura até registrar o grupo. Tenta de novo.
+    if(tent<6) setTimeout(function(){ if(C.gUnsubs[g]===un && C.grupos[g]) ouvirDespesas(g,tent+1); }, 700*(tent+1));
+  });
+  C.gUnsubs[g]=un;
 }
 function gm(v,g){ return money(v,g && g.moeda); }
 function nomeDe(g,u){
