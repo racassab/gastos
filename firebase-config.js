@@ -17,5 +17,6 @@ window.GASTOS_VAPID = "BJokq-yaP2yeZTXoge6StsMDm53I0CA6644TspWHpfdjWcZsUQKEYwdGK
 // contato: um e-mail para as pessoas pedirem informações sobre os dados delas.
 window.GASTOS_RESPONSAVEL = { nome: "Raphael Metran Cassab", contato: "ra.cassab@gmail.com" };
 // App Check (proteção contra acesso de fora do app). Enquanto chave estiver vazia, fica desligado.
-// chave: a chave do site do reCAPTCHA Enterprise (tipo "enterprise") ou do reCAPTCHA v3 (tipo "v3").
-window.GASTOS_APPCHECK = { chave: "", tipo: "enterprise" };
+// chave: a chave de site do reCAPTCHA Enterprise / Fraud Defense (pública; pode ficar no GitHub).
+// Chave "gastos app check", criada em 05/12/2026 no Google Cloud, domínio racassab.github.io.
+window.GASTOS_APPCHECK = { chave: "6LccAUAuAAAAALdaSsiBkwsEPKMrOVtbiW_Xg3ZO", tipo: "enterprise" };
