@@ -1313,12 +1313,20 @@ window.addEventListener("offline",statusNuvem);
 /* ---------- inicialização e login ---------- */
 function carregarFB(){
   if(window.FB) return Promise.resolve();
-  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src="firebase.js?v=3"; sc.onload=ok; sc.onerror=falha; document.head.appendChild(sc); });
+  return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src="firebase.js?v=4"; sc.onload=ok; sc.onerror=falha; document.head.appendChild(sc); });
 }
 function iniciarNuvem(){
   if(!NUVEM_OK){ statusNuvem(); return; }
   carregarFB().then(function(){
     var app=C.app=FB.initializeApp(CFG);
+    // App Check: prova ao Firebase que o acesso vem deste app (reCAPTCHA invisível). Só liga com a chave no firebase-config.js.
+    var AC=window.GASTOS_APPCHECK||{};
+    if(AC.chave && FB.initializeAppCheck){
+      try{
+        FB.initializeAppCheck(app,{provider: AC.tipo==="v3" ? new FB.ReCaptchaV3Provider(AC.chave) : new FB.ReCaptchaEnterpriseProvider(AC.chave), isTokenAutoRefreshEnabled:true});
+        C.appCheck=true;
+      }catch(e){ console.warn(e); }
+    }
     C.auth=FB.initializeAuth(app,{persistence:[FB.indexedDBLocalPersistence,FB.browserLocalPersistence], popupRedirectResolver:FB.browserPopupRedirectResolver});
     C.auth.languageCode="pt-BR";
     try{ C.db=FB.initializeFirestore(app,{localCache:FB.persistentLocalCache({tabManager:FB.persistentMultipleTabManager()})}); }
@@ -1617,6 +1625,7 @@ function privacidadeSheet(){
     privItem('Com conta','Ficam guardados: seu nome e e-mail; seus gastos, entradas, categorias e formas de pagamento; a chave Pix, se você cadastrar; os grupos de que você participa e as despesas deles; e, se você ativar as notificações, um código de cada aparelho e a descrição dele (modelo e navegador), para enviar o resumo mensal e você saber quais aparelhos estão ligados.')+
     privItem('Para quê','Só para o app funcionar: sincronizar seus aparelhos, dividir despesas nos grupos e mandar o resumo do mês. Seus dados não são vendidos, não são usados para publicidade e não são passados para outras empresas. O app não tem rastreamento nem estatísticas de uso.')+
     privItem('Com que base','Os dados são tratados para prestar o serviço que você pede ao criar a conta e usar o app (art. 7º, V, da LGPD). Por isso não é pedido um consentimento à parte. Sem esses dados, a conta e os grupos não funcionam; o controle sem conta continua disponível.')+
+    (C.appCheck?privItem('Proteção contra abuso','Para garantir que só este app acessa o banco de dados, o app usa o reCAPTCHA do Google, que é invisível e analisa sinais do navegador e do aparelho. O Google trata esses sinais segundo a política de privacidade dele.'):'')+
     privItem('Onde','No Firebase, um serviço do Google, que atua como operador: trata os dados só para fazer o app funcionar, seguindo os termos de tratamento de dados do Firebase. O banco de dados fica em São Paulo. O login (nome, e-mail e senha) fica na infraestrutura do Google, que pode estar fora do Brasil; essa transferência é necessária para prestar o serviço (art. 33, IX, da LGPD). Ninguém vê sua senha, nem quem mantém o app.')+
     privItem('Quem vê','Seu controle pessoal: só você. Num grupo, os outros membros veem seu nome, seu e-mail, sua chave Pix (se tiver) e as despesas do grupo. Quem administra o projeto no Firebase tem acesso técnico ao banco de dados e só o usa para manter o app funcionando ou resolver um problema que você pedir.')+
     privItem('Por quanto tempo','Enquanto sua conta existir. Ao excluir a conta, os dados são apagados na hora.')+

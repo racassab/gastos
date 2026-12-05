@@ -1,7 +1,7 @@
 // Ao mudar qualquer arquivo do app, aumente a versão para os celulares baixarem a atualização.
-const VERSION = "gastos-v20";
+const VERSION = "gastos-v21";
 const FILES = [
-  "./", "index.html", "manifest.webmanifest", "firebase.js?v=3", "firebase-config.js",
+  "./", "index.html", "manifest.webmanifest", "firebase.js?v=4", "firebase-config.js",
   "fonts/sg-400.woff2", "fonts/sg-600.woff2", "fonts/sg-700.woff2", "fonts/sg-800.woff2",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png", "icons/apple-touch-icon.png"
 ];
