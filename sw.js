@@ -1,5 +1,5 @@
 // Ao mudar qualquer arquivo do app, aumente a versão para os celulares baixarem a atualização.
-const VERSION = "gastos-v22";
+const VERSION = "gastos-v23";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "firebase.js?v=4", "firebase-config.js",
   "fonts/sg-400.woff2", "fonts/sg-600.woff2", "fonts/sg-700.woff2", "fonts/sg-800.woff2",
@@ -12,7 +12,8 @@ self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 function redePrimeiro(e, chave) {
-  e.respondWith(fetch(e.request).then(r => {
+  // "no-cache" pula o cache do navegador (o GitHub Pages guarda a página por até 10 minutos).
+  e.respondWith(fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" }).then(r => {
     if (r.ok) { const c = r.clone(); caches.open(VERSION).then(x => x.put(chave, c)); }
     return r;
   }).catch(() => caches.match(chave)));

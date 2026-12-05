@@ -560,10 +560,12 @@ function viewAno(){
     '<div class="sec"><h3>Privacidade</h3><p class="sub">O que o app guarda, onde e quem vê. '+(C.user?'Também dá para baixar todos os seus dados ou excluir a conta.':'Também dá para apagar os dados deste aparelho.')+'</p><div class="tools"><button class="btn sec2" data-act="privacidade">Privacidade e seus dados</button></div></div>';
   return '<h2>Visão de '+ui.year+'</h2><p class="sub">Soma dos doze meses.</p>'+chart+table+
     breakdown(catItems(t.byCat,false),t.gastos,"Gastos do ano por categoria","Nenhum gasto registrado em "+ui.year+".")+
-    breakdown(metItems(t.byMet),t.gastos,"Gastos do ano por forma de pagamento","Nenhum gasto registrado em "+ui.year+".")+tools;
+    breakdown(metItems(t.byMet),t.gastos,"Gastos do ano por forma de pagamento","Nenhum gasto registrado em "+ui.year+".")+tools+
+    '<p class="sub" style="text-align:center;margin-top:28px">Versão do app: '+APP_VERSAO+'</p>';
 }
 
 /* ---------- folha (formulários) ---------- */
+var APP_VERSAO = 23;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2797,7 +2799,18 @@ window.addEventListener("storage",function(ev){
 render();
 iniciarNuvem();
 if("serviceWorker" in navigator && location.protocol!=="file:"){
-  window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
+  window.addEventListener("load",function(){
+    navigator.serviceWorker.register("sw.js").then(function(reg){
+      /* ao voltar para o app aberto em segundo plano, procura versão nova */
+      document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible") reg.update().catch(function(){}); });
+    }).catch(function(){});
+  });
+  /* quando uma versão nova assume, recarrega uma vez para já usá-la (se não houver formulário aberto) */
+  var tinhaControle=!!navigator.serviceWorker.controller, recarregou=false;
+  navigator.serviceWorker.addEventListener("controllerchange",function(){
+    if(!tinhaControle || recarregou || sheetState) return;
+    recarregou=true; location.reload();
+  });
 }
 })();
 </script>
