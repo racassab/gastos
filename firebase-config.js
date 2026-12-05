@@ -15,4 +15,4 @@ window.GASTOS_FIREBASE = {
 window.GASTOS_VAPID = "BJokq-yaP2yeZTXoge6StsMDm53I0CA6644TspWHpfdjWcZsUQKEYwdGKRDtC8dl3rBkLV7RZQLLV5zTqa9YUf0";
 // Quem responde pelos dados do app (aparece na tela "Privacidade e seus dados").
 // contato: um e-mail para as pessoas pedirem informações sobre os dados delas.
-window.GASTOS_RESPONSAVEL = { nome: "Gabriel Metran Cassab", contato: "" };
+window.GASTOS_RESPONSAVEL = { nome: "Raphael Metran Cassab", contato: "ra.cassab@gmail.com" };
