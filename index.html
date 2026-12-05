@@ -565,7 +565,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 23;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 24;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -978,48 +978,219 @@ function carregarScript(src,global){
   return new Promise(function(ok,falha){ var sc=document.createElement("script"); sc.src=src; sc.onload=ok; sc.onerror=function(){ falha({code:"rede"}); }; document.head.appendChild(sc); });
 }
 function exNorm(s){ return String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\d+/g," ").replace(/[^a-z ]/g," ").replace(/\s+/g," ").trim(); }
-function exAchar(kind,candidatos){
-  var l=lista(kind);
-  for(var i=0;i<candidatos.length;i++){
-    var c=exNorm(candidatos[i]);
-    for(var j=0;j<l.length;j++) if(exNorm(l[j].nome)===c) return l[j].nome;
-    for(var k=0;k<l.length;k++) if(exNorm(l[k].nome).indexOf(c)>=0) return l[k].nome;
+/* ---------- sugestão automática: associação por palavras e por "universo" ----------
+   1) O que você já classificou antes vale mais: descrição igual, ou palavras em comum
+      (ex.: "IFOOD *PIZZARIA X" aprende com outros "IFOOD").
+   2) Depois, uma base de universos: cada um junta palavras e redes (restaurante, padaria,
+      iFood, Outback...) e os nomes de categoria que combinam (Restaurantes, Alimentação...).
+   3) Nada é comparado ao pé da letra: "restaur" casa "restaurante", erros de digitação de
+      uma letra passam, nomes grudados ("PAODEACUCAR") são achados, e o nome da sua
+      categoria pode ser parecido (Entretenimento, Lazer, Diversão...). */
+function exStem(w){ w=w.replace(/coes$/,"cao").replace(/oes$/,"ao").replace(/aes$/,"ao").replace(/ais$/,"al").replace(/eis$/,"el"); return w.length>3 ? w.replace(/s$/,"") : w; }
+function exDice(a,b){
+  if(a===b) return 1; if(a.length<2||b.length<2) return 0;
+  var m={}, n=0, i, g;
+  for(i=0;i<a.length-1;i++){ g=a.substr(i,2); m[g]=(m[g]||0)+1; }
+  for(i=0;i<b.length-1;i++){ g=b.substr(i,2); if(m[g]){ m[g]--; n++; } }
+  return 2*n/(a.length+b.length-2);
+}
+function exLev1(a,b){
+  if(a===b) return true; if(Math.abs(a.length-b.length)>1) return false;
+  var i=0,j=0,e=0;
+  while(i<a.length && j<b.length){
+    if(a[i]===b[j]){ i++; j++; continue; }
+    if(++e>1) return false;
+    if(a.length>b.length) i++; else if(b.length>a.length) j++; else { i++; j++; }
+  }
+  return e+(a.length-i)+(b.length-j)<=1;
+}
+var EX_VAZIAS=" de da do das dos e em para com a o as os no na sa ltda me eireli epp cia br com www http online comercio servicos serv brasil sao paulo rio janeiro sp rj mg pr rs sc ba bh pe df compra compras pag pagto pagamento pix enviado enviada recebido recebida transferencia transf ted doc cartao debito credito deb cred visa master mastercard elo maestro electron parcela parc ec mp pagseguro pagseg picpay mercadopago ebanx stone cielo rede getnet sumup infinitepay ";
+function exPalavras(n){ return n.split(" ").filter(function(w){ return w.length>=3 && EX_VAZIAS.indexOf(" "+w+" ")<0; }); }
+/* quanto o nome de uma categoria sua se parece com um nome sugerido (0 a 1) */
+function exParecido(nome,sin){
+  var a=exNorm(nome), b=exNorm(sin); if(!a||!b) return 0;
+  if(a===b || exStem(a)===exStem(b)) return 1;
+  var d=exDice(a.replace(/ /g,""), b.replace(/ /g,""));
+  var ta=a.split(" ").filter(function(w){ return w.length>=3; }).map(exStem), tb=b.split(" ").filter(function(w){ return w.length>=3; }).map(exStem);
+  if(!tb.length) return d>=.85 ? d : 0;
+  var ok=0;
+  tb.forEach(function(y){
+    var best=0;
+    ta.forEach(function(x){
+      if(x===y) best=1;
+      else if(x.length>=5 && y.length>=5 && (x.indexOf(y)===0 || y.indexOf(x)===0)) best=Math.max(best,.95);
+      else if(x.length>=6 && y.length>=6 && exDice(x,y)>=.75) best=Math.max(best,.9);
+    });
+    ok+=best;
+  });
+  return Math.max(d>=.85 ? d : 0, .92*ok/tb.length);
+}
+/* acha, na lista de nomes, o que combina com os sinônimos (na ordem de preferência) */
+function exCombinar(nomes,sinonimos){
+  for(var i=0;i<sinonimos.length;i++){
+    var melhor=null, nota=.78;
+    for(var j=0;j<nomes.length;j++){ var s=exParecido(nomes[j],sinonimos[i]); if(s>nota){ nota=s; melhor=nomes[j]; } }
+    if(melhor) return melhor;
   }
   return null;
 }
-var EX_CATS=[
-  [/aluguel|quinto ?andar|imobiliaria|condominio/, ["Aluguel","Moradia","Contas fixas"]],
-  [/enel|eletropaulo|light|cemig|copel|celesc|sabesp|cedae|comgas|naturgy|vivo|claro|tim |oi |net |internet|telefon|energia|luz|agua|gas /, ["Contas fixas","Contas"]],
-  [/aplicacao|aplic |cdb|lci|lca|tesouro|invest|poupanca|corretora|rdb|caixinha|previdencia/, ["Investimento","Investimentos"]],
-  [/uber|99 ?(app|pop|taxi)?|cabify|taxi|posto|shell|ipiranga|petrobras|br mania|combust|estacion|sem parar|veloe|conectcar|metro|sptrans|bilhete|onibus|cptm|latam|gol |azul |passagem/, ["Transporte"]],
-  [/supermerc|mercado|carrefour|pao de acucar|assai|atacad|extra |dia |sonda|hortifruti|oba |zaffari|big |makro/, ["Mercado","Alimentação"]],
-  [/ifood|rappi|restaur|padaria|lanch|burger|mcdonald|bk |habib|starbucks|cafe|bar |pizza|sushi|food/, ["Alimentação","Restaurantes"]],
-  [/netflix|spotify|disney|hbo|max |prime video|youtube|deezer|cinema|ingresso|sympla|steam|playstation|xbox|nintendo|show|teatro|lazer/, ["Lazer"]],
-  [/farmacia|drogaria|droga raia|drogasil|pague menos|hospital|clinica|laborat|medic|dentist|unimed|amil|sulamerica|saude/, ["Saúde"]],
-  [/amazon|mercado ?livre|magalu|magazine|shopee|shein|americanas|aliexpress|renner|riachuelo|zara|cea |loja/, ["Compras"]],
-  [/escola|faculdade|curso|udemy|alura|livraria|educa/, ["Educação"]]
-];
-function exSugerir(l,modoCartao,hist){
-  var n=exNorm(l.desc), h=hist[n];
-  var met, cat;
-  // forma de pagamento: pelo que o banco informa
-  if(modoCartao) met=exAchar("met",["Cartão de crédito","Crédito"]);
-  else if(/\bpix\b/.test(n)) met=exAchar("met",["Pix"]);
-  else if(l.tipo==="ATM" || /saque/.test(n)) met=exAchar("met",["Dinheiro"]);
-  else if(l.tipo==="POS" || /debito|compra cartao|compra no cartao|visa electron|maestro|elo debito/.test(n)) met=exAchar("met",["Cartão de débito","Débito"]);
-  else if(/boleto|pagamento de titulo|pag titulo|pagto/.test(n)) met=exAchar("met",["Boleto"]);
-  else if(/ted|doc |transf/.test(n)) met=exAchar("met",["Transferência","Pix"]);
-  else if(/fatura|cartao de credito/.test(n)) met=exAchar("met",["Cartão de crédito"]);
-  // categoria: pela descrição
-  for(var i=0;i<EX_CATS.length && !cat;i++) if(EX_CATS[i][0].test(" "+n+" ")) cat=exAchar("cat",EX_CATS[i][1]);
-  // o que você já cadastrou com a mesma descrição vale mais
-  if(h){ cat=h.cat||cat; met=h.met||met; }
-  return {cat:cat||padrao("cat"), met:met||padrao("met"), aprendido:!!h};
+function exAchar(kind,candidatos){ return exCombinar(lista(kind).map(function(o){ return o.nome; }),candidatos); }
+
+/* palavra-chave contra a descrição do banco (já normalizada) */
+function exCasa(kw,n,toks,junto){
+  if(kw.indexOf(" ")>=0){
+    if((" "+n+" ").indexOf(" "+kw+" ")>=0 || (" "+n).indexOf(" "+kw)>=0) return 1;
+    var k2=kw.replace(/ /g,"");
+    if(k2.length>=7 && junto.indexOf(k2)>=0) return .9;
+    return 0;
+  }
+  var L=kw.length, nota=0;
+  for(var i=0;i<toks.length;i++){
+    var t=toks[i];
+    if(t===kw) return 1;
+    if(L>=4 && t.indexOf(kw)===0) return 1;
+    if(L>=6 && t.length>=L-1 && (exLev1(t,kw) || exLev1(t.slice(0,L),kw) || exLev1(t.slice(0,L-1),kw) || exLev1(t.slice(0,L+1),kw))) nota=Math.max(nota,.8);
+  }
+  if(!nota && L>=6 && junto.indexOf(kw)>=0) nota=.85;
+  return nota;
 }
+function exUniverso(univs,desc){
+  var n=exNorm(desc).replace(/\b(mercadopago|mercado pago|pagseguro|pagseg|picpay|ebanx|sumup|infinitepay|pag seguro)\b/g," ").replace(/\s+/g," ").trim(), toks=n.split(" ").filter(Boolean), junto=n.replace(/ /g,""), raw=" "+String(desc||"").toLowerCase()+" ";
+  var melhor=null, nota=0;
+  univs.forEach(function(u){
+    var s=0;
+    u.kw.forEach(function(kw){ var c=exCasa(kw,n,toks,junto); if(c) s=Math.max(s,c*(kw.length+2)); });
+    if(u.raw && u.raw.test(raw)) s=Math.max(s,6);
+    s*=(u.peso||1);
+    if(s>nota){ nota=s; melhor=u; }
+  });
+  return melhor;
+}
+function exU(id,cats,kw,pai,raw){ return {id:id, cats:cats, kw:kw.split("|").map(exNorm).filter(Boolean), pai:pai||null, raw:raw||null}; }
+var EX_UNIV=[
+  exU("mercado",["Mercado","Supermercado","Compras de mercado","Feira","Mercearia"],"supermercado|supermerc|supermerca|mercado|mercadinho|minimercado|mercearia|hortifruti|hortifrut|sacolao|quitanda|feira|feirante|acougue|peixaria|emporio|atacadao|atacarejo|atacadista|carrefour|pao de acucar|paodeacucar|minuto pao|assai|sams club|makro|dia brasil|supermercados dia|sonda|st marche|hirota|oba hortifruti|zaffari|big bompreco|bompreco|guanabara|prezunic|mundial|condor|angeloni|savegnago|tenda atacado|roldao|nagumo|mambo|natural da terra|swift|oxxo|giassi|bistek|komprao|fort atacadista|spani|coop|hippo|verdemar|epa|supernosso|mart minas|super muffato|muffato|cooper|irmaos muffato|grupo mateus|mix mateus|atakarejo|gbarbosa|nordestao|carrefour express|extra mercado|mercado extra|pao de acucar fresh","alimentacao"),
+  exU("restaurante",["Restaurantes","Restaurante","Comer fora","Delivery","Lanches","Alimentação fora"],"restaurante|restaur|rest |lanchonete|lanches|lanche|padaria|panificadora|panificacao|confeitaria|doceria|pizzaria|pizza|churrascaria|churrasco|hamburgueria|burger|sorveteria|gelato|acai|cafeteria|cafe|coffee|bar|boteco|botequim|choperia|chopp|cervejaria|pub|pastelaria|pastel|sushi|temakeria|japones|cantina|trattoria|bistro|grill|food|foods|ifood|ifd|rappi|aiqfome|uber eats|ubereats|ze delivery|mcdonalds|mc donalds|mcdonald|burger king|bk brasil|habibs|giraffas|subway|outback|madero|spoleto|starbucks|china in box|bobs|kfc|popeyes|coco bambu|dominos|pizza hut|jeronimo|ragazzo|frango assado|viena|fran s cafe|casa do pao de queijo|cacau show|kopenhagen|chocolates brasil cacau|rei do mate|the coffee|santo grao|pao to go|bacio di latte|kalzone|griletto|vivenda do camarao|divino fogao","alimentacao"),
+  exU("alimentacao",["Alimentação","Comida","Alimentos","Refeições"],"alimentacao|aliment|comida|refeicao|refeicoes|marmita|quentinha|self service|buffet|cozinha"),
+  exU("cinema",["Entretenimento","Lazer","Cinema","Diversão","Cultura","Passeios"],"cinema|cine|cinemark|kinoplex|uci|cinepolis|moviecom|playarte|cinesystem|cineflix|espaco itau|reserva cultural|petra belas artes|belas artes"),
+  exU("cultura",["Entretenimento","Lazer","Cultura","Diversão","Passeios"],"teatro|ingresso|ingressos|ingresso com|ingressorapido|sympla|eventim|ticketmaster|tickets for fun|bilheteria|uhuu|ingresse|blueticket|show|shows|espetaculo|musical|concerto|festival|museu|masp|pinacoteca|exposicao|galeria|parque|zoologico|zoo|aquario|aquario|boliche|karaoke|balada|casa noturna|clube|hopi hari|beto carrero|wet n wild|thermas|escape|fliperama|sesc"),
+  exU("streaming",["Assinaturas","Streaming","Entretenimento","Lazer"],"netflix|spotify|disney|disneyplus|hbo|hbomax|max com|globoplay|prime video|primevideo|amazon prime|youtube|youtubepremium|deezer|apple com bill|apple music|itunes|paramount|crunchyroll|star plus|telecine|mubi|twitch|tidal|claro tv|sky|directv|looke|pluto|discovery plus|premiere|combate|dazn|nba league"),
+  exU("jogos",["Jogos","Games","Entretenimento","Lazer"],"steam|steampowered|valve|playstation|psn|sony interactive|xbox|microsoft xbox|nintendo|eshop|epic games|epicgames|riot|riot games|blizzard|battle net|ea games|electronic arts|ubisoft|nuuvem|green man|gog com|humble|roblox|garena|free fire|supercell|game|games|jogo|jogos|gamer|level up|levelup|hype games|razer|twitch bits|google play|playstore|app store"),
+  exU("livros",["Livros","Leitura","Entretenimento","Lazer","Cultura","Educação"],"livraria|livro|livros|saraiva|livraria cultura|travessa|leitura|kindle|estante virtual|martins fontes|blooks|sebo|editora|companhia das letras|amazon kindle|audible|skeelo|kobo|ubook|tag livros|livraria da vila|fnac|jornal|revista|folha de s paulo|estadao|o globo|piaui"),
+  exU("transporte",["Transporte","Locomoção","Mobilidade","Uber e táxi","Táxi"],"uber|uber trip|uber do brasil|cabify|taxi|taxis|indriver|metro|metrô|sptrans|bilhete unico|cartao top|cptm|trem|onibus|rodoviaria|buser|clickbus|guichevirtual|bilhete|riocard|bom ubus|metrorio|supervia|bicicleta|tembici|bike itau|yellow|grow|patinete","",/(^|[^0-9])99( |\*|app|pop|food)/),
+  exU("carro",["Carro","Veículo","Automóvel","Combustível","Transporte"],"posto|postos|combustivel|combust|gasolina|etanol|diesel|shell|ipiranga|petrobras|br mania|ale combust|raizen|auto posto|estacionamento|estacion|estapar|indigo|multipark|zona azul|zul|sem parar|semparar|veloe|conectcar|move mais|pedagio|ecovias|autoban|ccr|arteris|oficina|mecanica|auto pecas|autopecas|pneu|pneus|lava rapido|lavagem|detran|ipva|licenciamento|despachante|seguro auto|localiza|movida|unidas|kovi","transporte"),
+  exU("viagem",["Viagem","Viagens","Hospedagem","Turismo","Férias"],"hotel|hoteis|pousada|hostel|resort|airbnb|booking|decolar|expedia|hoteis com|trivago|cvc|123milhas|maxmilhas|smiles|latam|tam linhas|gol linhas|gol transportes|azul linhas|azul viagens|voegol|aeroporto|passagem|passagens|câmbio|cambio|seguro viagem|tap air|american airlines|iberia|air france|klm|copa airlines|aerolineas","lazer"),
+  exU("lazer",["Lazer","Entretenimento","Diversão","Passeios"],"lazer|diversao|passeio|passeios|hobby"),
+  exU("moradia",["Aluguel","Moradia","Casa","Habitação"],"aluguel|alugueis|quinto andar|quintoandar|imobiliaria|imobiliario|condominio|cond |administradora|iptu|lello|apsa|loft|housi|hausz","contas"),
+  exU("contas",["Contas fixas","Contas","Contas da casa","Contas de casa","Despesas fixas","Casa","Moradia"],"enel|light|cemig|copel|celesc|coelba|energisa|equatorial|cpfl|eletropaulo|neoenergia|celpe|cosern|elektro|edp|rge|ceee|sabesp|cedae|copasa|sanepar|embasa|compesa|casan|corsan|aguas de|comgas|naturgy|ultragaz|liquigas|supergasbras|copagaz|vivo|telefonica|claro|tim|oi movel|oi fibra|net servicos|net virtua|sky|internet|telefone|telefonia|celular|fibra|banda larga|energia|luz|agua|esgoto|gas|desktop|algar|brisanet|unifique"),
+  exU("saude",["Saúde","Farmácia","Médico","Remédios","Plano de saúde"],"farmacia|farma|drogaria|droga raia|drogaraia|raia|drogasil|pague menos|panvel|pacheco|drogaria sao paulo|ultrafarma|nissei|venancio|onofre|drogal|hospital|clinica|laboratorio|lab |fleury|dasa|lavoisier|delboni|hermes pardini|sabin|a+ medicina|medico|medica|consulta|consultorio|dentista|odonto|odontologia|ortodont|psicolog|psiquiatr|terapia|terapeuta|fisioterapia|fisio|nutricionista|unimed|amil|sulamerica|bradesco saude|hapvida|notredame|porto saude|prevent senior|seguros unimed|otica|oticas|exame|vacina|dr consulta|sirio|einstein","",null),
+  exU("esporte",["Academia","Esporte","Esportes","Exercício","Saúde","Lazer"],"academia|smart fit|smartfit|bluefit|bodytech|selfit|bio ritmo|bioritmo|gympass|wellhub|totalpass|crossfit|cross fit|pilates|yoga|natacao|kung fu|kungfu|jiu jitsu|muay thai|boxe|danca|ballet|personal|centauro|decathlon|netshoes|track field|corrida|maratona|iguana|ticket esporte"),
+  exU("educacao",["Educação","Estudos","Cursos","Escola","Faculdade"],"escola|colegio|faculdade|universidade|univ|curso|cursos|udemy|alura|coursera|duolingo|ingles|idiomas|cultura inglesa|wizard|ccaa|fisk|open english|mensalidade|material escolar|papelaria|kalunga|vestibular|enem|matricula|apostila|edx|domestika|hotmart|eduzz|kiwify|descomplica|estrategia concursos"),
+  exU("roupas",["Roupas","Vestuário","Moda","Compras"],"renner|riachuelo|c a modas|cea|zara|hering|marisa|youcom|arezzo|schutz|centauro|nike|adidas|puma|havaianas|farm rio|animale|osklen|forever 21|pernambucanas|torra|lojas leader|besni|hope|malwee|shein|roupa|roupas|vestuario|sapataria|calcados|tenis","compras"),
+  exU("casa",["Casa","Decoração","Utilidades domésticas","Compras"],"leroy merlin|telhanorte|tok stok|tokstok|etna|camicado|mobly|madeiramadeira|madeira madeira|ikea|casa e video|casa video|havan|c c casa|cec|lojas cem|polishop|westwing|oppa|ferragem|ferragens|material de construcao|construcao|eletrica|hidraulica|diarista|faxina|lavanderia","compras"),
+  exU("compras",["Compras","Compras online","Shopping"],"amazon|amazon br|amazon marketplace|amzn|mercado livre|mercadolivre|mercado livre br|magalu|magazine luiza|shopee|americanas|aliexpress|alibaba|casas bahia|ponto frio|pontofrio|submarino|kabum|fast shop|fastshop|temu|wish|samsung|apple store|loja|lojas|store|shopping|presente|presentes|ebay"),
+  exU("beleza",["Beleza","Cuidados pessoais","Higiene","Estética","Saúde"],"salao|cabeleireiro|cabeleireira|barbearia|barber|manicure|pedicure|estetica|depilacao|spa|massagem|o boticario|boticario|natura|sephora|avon|eudora|beleza na web|quem disse berenice|mac cosmetics|perfumaria|cosmeticos|epoca cosmeticos"),
+  exU("pets",["Pets","Pet","Animais","Cachorro","Gato"],"petz|cobasi|petlove|pet shop|petshop|pet center|veterinari|veterinario|clinica veterinaria|racao|banho e tosa"),
+  exU("investimento",["Investimento","Investimentos","Poupança","Reserva","Aplicações"],"aplicacao|aplic|cdb|lci|lca|tesouro|tesouro direto|invest|investimento|poupanca|corretora|rdb|caixinha|cofrinho|previdencia|prev privada|xp investimentos|xp inv|clear|btg|nuinvest|inter invest|avenue|nomad|binance|bitcoin|cripto|mercado bitcoin|foxbit|warren"),
+  exU("taxas",["Taxas","Tarifas","Impostos","Juros","Encargos","Banco"],"iof|tarifa|tarifas|anuidade|juros|encargo|encargos|multa|taxa|cesta de servicos|manutencao de conta|darf|imposto|impostos|receita federal|simples nacional|das mei|irpf|gru|iptu","contas"),
+  exU("seguros",["Seguros","Seguro","Contas fixas"],"seguro|seguros|porto seguro|allianz|mapfre|tokio marine|liberty|hdi|azul seguros|youse|sulamerica seguros|bradesco seguros|itau seguros|caixa seguradora|zurich|prudential|metlife","contas"),
+  exU("doacoes",["Doações","Doação","Presentes","Caridade"],"doacao|doacoes|vakinha|vaquinha|apoia se|catarse|benfeitoria|dizimo|oferta|igreja|ong|unicef|msf|medicos sem fronteiras|greenpeace|acnur")
+];
+EX_UNIV.forEach(function(u){ if(u.pai===""||u.pai===undefined) u.pai=null; });
+function exUnivPorId(id){ for(var i=0;i<EX_UNIV.length;i++) if(EX_UNIV[i].id===id) return EX_UNIV[i]; return null; }
+/* do universo para uma categoria sua: tenta os nomes do universo, depois os do universo "pai" */
+function exCatDoUniverso(u){
+  var nomes=lista("cat").map(function(o){ return o.nome; }), visto={};
+  while(u && !visto[u.id]){ visto[u.id]=1; var c=exCombinar(nomes,u.cats); if(c) return c; u=u.pai?exUnivPorId(u.pai):null; }
+  return null;
+}
+
+/* universos das entradas: o nome de entrada que você usa (Salário 1, Extras, Rendimentos...) */
+var EX_ENT=[
+  exU("salario",["Salário","Salário 1","Salário 2","Remuneração","Pagamento","Trabalho"],"salario|salarios|salar|folha|folha pgto|folha de pagamento|pagamento de salario|credito de salario|cred salario|remuneracao|holerite|vencimentos|adiantamento|adiant salarial|decimo terceiro|13 salario|ferias|plr|participacao nos lucros|rescisao|pro labore|prolabore"),
+  exU("aposentadoria",["Aposentadoria","Benefício","Pensão","INSS","Salário"],"aposentadoria|inss|pensao|beneficio inss|bpc|previdencia social"),
+  exU("rendimentos",["Rendimentos","Rendimento","Investimentos","Juros","Dividendos","Extras"],"rendimento|rendimentos|rend pago|rend poupanca|juros|dividendo|dividendos|jcp|juros sobre capital|resgate|cdb|tesouro|poupanca|aplicacao|caixinha|cofrinho|proventos fii|fii|amortizacao"),
+  exU("reembolso",["Reembolsos","Reembolso","Estornos","Devoluções","Extras"],"reembolso|reemb|estorno|estornos|devolucao|devolucoes|ressarcimento|cashback|chargeback|credito de estorno"),
+  exU("restituicao",["Restituição","Imposto de renda","Extras"],"restituicao|restit irpf|irpf|receita federal"),
+  exU("freela",["Freela","Freelas","Freelance","Trabalhos extras","Aulas","Aulas particulares","Serviços","Extras"],"freela|freelance|freelancer|honorario|honorarios|nota fiscal|nf |prestacao de servico|servicos prestados|consultoria|aula|aulas|aula particular|palestra|curso|direitos autorais|royalties|editora|cache|hotmart|eduzz|kiwify|monetizacao|adsense|youtube"),
+  exU("aluguel",["Aluguel","Aluguéis","Renda de aluguel","Extras"],"aluguel|alugueis|quinto andar|quintoandar|imobiliaria|airbnb"),
+  exU("vendas",["Vendas","Venda","Extras"],"venda|vendas|mercado livre|mercadolivre|mercado pago|olx|enjoei|shopee|elo7|repasse"),
+  exU("beneficio",["Benefícios","Benefício","Vale","Vale-refeição","Vale-alimentação","Extras"],"vale alimentacao|vale refeicao|alelo|sodexo|pluxee|vr beneficios|ticket|flash|caju|swile|ifood beneficios|beneficio"),
+  exU("presente",["Presentes","Presente","Mesada","Extras"],"presente|presentes|mesada|aniversario|doacao"),
+  exU("transferencia",["Transferências","Transferência","Pix recebido","Pix","Extras","Outros"],"pix recebido|transferencia recebida|ted recebida|doc recebido|deposito|deposito em dinheiro|credito em conta")
+];
+EX_ENT[EX_ENT.length-1].peso=.4;   /* "Pix recebido" é genérico: qualquer pista mais específica vence */
+function exNomesEntrada(){
+  var vistos={}, out=[];
+  getAtalhos().forEach(function(n){ if(n && !vistos[n]){ vistos[n]=1; out.push(n); } });
+  Object.keys(S.months).forEach(function(k){ normalize(S.months[k]).entradas.forEach(function(e){ if(e.nome && e.orig && !vistos[e.nome]){ vistos[e.nome]=1; out.push(e.nome); } }); });
+  return out;
+}
+
+/* o que você já classificou: descrição igual e palavras que se repetem */
+function exChave(d){ return exNorm(exLimpar(d)); }
 function exHistorico(){
-  var h={};
-  Object.keys(S.months).sort().forEach(function(k){ normalize(S.months[k]).gastos.forEach(function(g){ var n=exNorm(g.desc); if(n) h[n]={cat:g.cat, met:g.met}; }); });
+  var h={gExato:{}, gTok:{}, eExato:{}, eTok:{}}, pc=padrao("cat");
+  var somar=function(tab,txt,alvo){ exPalavras(txt).forEach(function(w){ var t=tab[w]||(tab[w]={}); t[alvo]=(t[alvo]||0)+1; }); };
+  Object.keys(S.months).sort().forEach(function(k){
+    var m=normalize(S.months[k]);
+    m.gastos.forEach(function(g){
+      var n=exChave(g.desc); if(!n) return;
+      h.gExato[n]={cat:g.cat, met:g.met};
+      if(g.cat && g.cat!==pc) somar(h.gTok,n,g.cat);
+    });
+    m.entradas.forEach(function(e){
+      if(!e.orig) return;
+      var n=exChave(e.orig); if(!n) return;
+      h.eExato[n]=e.nome; somar(h.eTok,n,e.nome);
+    });
+  });
   return h;
+}
+function exPelasPalavras(tab,n,validos){
+  var placar={};
+  exPalavras(n).forEach(function(w){
+    var c=tab[w]; if(!c) return;
+    var tot=0; Object.keys(c).forEach(function(x){ tot+=c[x]; });
+    Object.keys(c).forEach(function(x){ if(validos.indexOf(x)<0) return; placar[x]=(placar[x]||0)+(c[x]/tot)*Math.min(c[x],3)*(w.length>=5?1.2:1); });
+  });
+  var melhor=null, nota=0, soma=0;
+  Object.keys(placar).forEach(function(x){ soma+=placar[x]; if(placar[x]>nota){ nota=placar[x]; melhor=x; } });
+  if(!melhor) return null;
+  return {nome:melhor, forte: nota>=2 && nota/soma>=.7, fraco: nota>=1};
+}
+function exSugerir(l,modoCartao,hist){
+  var full=exNorm(l.desc), n=exChave(l.desc), met, cat, origem="", hint="";
+  // forma de pagamento: pelo que o banco informa, com nomes parecidos aos seus
+  if(modoCartao) met=exAchar("met",["Cartão de crédito","Crédito","Cartão"]);
+  else if(/debito automatico|deb automatico|deb aut|db aut/.test(full)) met=exAchar("met",["Débito automático","Cartão de débito","Débito"]);
+  else if(/\bpix\b/.test(full)) met=exAchar("met",["Pix","Transferência"]);
+  else if(l.tipo==="ATM" || /saque/.test(full)) met=exAchar("met",["Dinheiro","Espécie","Saque"]);
+  else if(l.tipo==="POS" || /debito|compra cartao|compra no cartao|visa electron|maestro|elo debito|apple pay|google pay|samsung pay/.test(full)) met=exAchar("met",["Cartão de débito","Débito","Cartão"]);
+  else if(/boleto|pagamento de titulo|pag titulo|pagto|cobranca/.test(full)) met=exAchar("met",["Boleto","Conta"]);
+  else if(/\bted\b|\bdoc\b|transf/.test(full)) met=exAchar("met",["Transferência","TED","Pix"]);
+  else if(/fatura|cartao de credito|credito a vista|compra credito/.test(full)) met=exAchar("met",["Cartão de crédito","Crédito","Cartão"]);
+  // categoria
+  var nomesCat=lista("cat").map(function(o){ return o.nome; });
+  var ex=hist.gExato[n];
+  if(ex && ex.cat && nomesCat.indexOf(ex.cat)>=0){ cat=ex.cat; origem="igual"; }
+  if(ex && ex.met && lista("met").some(function(o){ return o.nome===ex.met; })) met=ex.met;
+  var pp=cat ? null : exPelasPalavras(hist.gTok,n,nomesCat);
+  if(!cat && pp && pp.forte){ cat=pp.nome; origem="parecido"; }
+  if(!cat){
+    var u=exUniverso(EX_UNIV,l.desc);
+    if(u){ cat=exCatDoUniverso(u); if(!cat) hint=u.cats[0]; }
+  }
+  if(!cat && pp && pp.fraco){ cat=pp.nome; origem="parecido"; }
+  return {cat:cat||padrao("cat"), met:met||padrao("met"), aprendido:origem==="igual", parecido:origem==="parecido", hint:hint};
+}
+function exSugerirEntrada(l,hist){
+  var n=exChave(l.desc), nomes=exNomesEntrada();
+  var ex=hist.eExato[n]; if(ex) return {ent:ex, origem:"igual"};
+  var pp=exPelasPalavras(hist.eTok,n,nomes); if(pp && pp.forte) return {ent:pp.nome, origem:"parecido"};
+  var u=exUniverso(EX_ENT,l.desc);
+  if(u){ var c=exCombinar(nomes,u.cats); if(c) return {ent:c, origem:""}; return {ent:"", hint:u.cats[0]}; }
+  if(pp && pp.fraco) return {ent:pp.nome, origem:"parecido"};
+  return {ent:""};
 }
 function exSheet(){
   openSheet('<h2 id="sheetTitle">Importar extrato do banco</h2>'+
@@ -1067,14 +1238,14 @@ function exProcessar(r){
       var base=l.fitid ? "f"+l.fitid : l.data+"|"+l.desc+"|"+l.valor;
       vistos[base]=(vistos[base]||0)+1;
       var imp="x"+swHash(base+"#"+vistos[base]);
-      var saida=l.valor<0, n=exNorm(l.desc), sug=exSugerir(l,r.cartao,hist);
+      var saida=l.valor<0, n=exNorm(l.desc), sug=exSugerir(l,r.cartao,hist), se=saida?{ent:""}:exSugerirEntrada(l,hist);
       var motivo="";
       if(existentes[imp]) motivo="já importado";
       else if(r.cartao && !saida) motivo="pagamento ou estorno na fatura";
       else if(/pagamento (de )?fatura|pgto fatura|pag fatura/.test(n)) motivo="pagamento da fatura: os gastos do cartão entram pela fatura";
       else if(/resgate|estorno|saldo anterior|saldo do dia|^saldo/.test(n)) motivo="resgate, estorno ou saldo";
       else if(saida && jaLancado(l)) motivo="talvez você já tenha lançado à mão (mesmo valor e data próxima)";
-      return {i:i, data:l.data, desc:l.desc, nome:exLimpar(l.desc)||l.desc, valor:Math.abs(l.valor), saida:saida, cat:sug.cat, met:sug.met, aprendido:sug.aprendido,
+      return {i:i, data:l.data, desc:l.desc, nome:exLimpar(l.desc)||l.desc, valor:Math.abs(l.valor), saida:saida, cat:sug.cat, met:sug.met, aprendido:saida?sug.aprendido:se.origem==="igual", parecido:saida?sug.parecido:se.origem==="parecido", hint:saida?sug.hint:(se.hint||""), ent:se.ent||"",
         imp:imp, dup:!!existentes[imp], on:!motivo, motivo:motivo};
     }).sort(function(a,b){ return a.data<b.data?-1:a.data>b.data?1:a.i-b.i; });
     sheetState={type:"extrato", linhas:linhas, cartao:r.cartao};
@@ -1093,11 +1264,14 @@ function exPrevia(){
     '<div class="list">'+L.map(function(l,idx){
       return '<div class="row" style="flex-wrap:wrap;align-items:flex-start'+(l.on?'':';opacity:.55')+'">'+
         '<input type="checkbox" data-exon="'+idx+'"'+(l.on?' checked':'')+' style="width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:0 0 auto" aria-label="Importar '+esc(l.nome)+'">'+
-        '<span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(l.nome)+'</span><span class="m"><span>'+l.data.split("-").reverse().join("/")+'</span>'+(l.motivo?'<span>'+l.motivo+'</span>':'')+(l.aprendido?'<span>igual a lançamentos anteriores</span>':'')+'</span></span>'+
+        '<span class="tx"><span class="t" style="display:block;white-space:normal">'+esc(l.nome)+'</span><span class="m"><span>'+l.data.split("-").reverse().join("/")+'</span>'+(l.motivo?'<span>'+l.motivo+'</span>':'')+(l.aprendido?'<span>igual a lançamentos anteriores</span>':l.parecido?'<span>parecido com lançamentos anteriores</span>':'')+(l.hint && l.on?'<span>parece '+esc(l.hint)+(l.saida?' (crie essa categoria para separar)':'')+'</span>':'')+'</span></span>'+
         '<span class="v'+(l.saida?'':' pos')+'">'+(l.saida?'−':'+')+brl(l.valor)+'</span>'+
         (l.saida ? '<span style="display:flex;gap:6px;width:100%;padding-left:32px"><select class="inp" data-excat="'+idx+'" style="min-height:38px;padding:6px 8px;font-size:.85rem" aria-label="Categoria">'+opts("cat",l.cat)+'</select>'+
           '<select class="inp" data-exmet="'+idx+'" style="min-height:38px;padding:6px 8px;font-size:.85rem" aria-label="Forma de pagamento">'+opts("met",l.met)+'</select></span>'
-          : '<span class="sub" style="width:100%;padding-left:32px;margin:0">Entra como entrada com o nome acima.</span>')+
+          : '<span style="display:flex;gap:6px;width:100%;padding-left:32px"><select class="inp" data-exent="'+idx+'" style="min-height:38px;padding:6px 8px;font-size:.85rem" aria-label="Tipo de entrada">'+
+            '<option value=""'+(l.ent?'':' selected')+'>Nome do banco: '+esc(l.nome.length>28?l.nome.slice(0,28)+'…':l.nome)+'</option>'+
+            exNomesEntrada().concat(l.ent && exNomesEntrada().indexOf(l.ent)<0?[l.ent]:[]).map(function(nm){ return '<option'+(nm===l.ent?' selected':'')+'>'+esc(nm)+'</option>'; }).join("")+
+          '</select></span>')+
         '</div>';
     }).join("")+'</div>'+
     '<p class="sub" style="margin-top:10px">Importar o mesmo extrato de novo não duplica: o que já entrou aparece desmarcado.</p>'+
@@ -1108,6 +1282,7 @@ function exLer(){
   var st=sheetState;
   document.querySelectorAll("#sheet [data-excat]").forEach(function(s){ st.linhas[+s.dataset.excat].cat=s.value; });
   document.querySelectorAll("#sheet [data-exmet]").forEach(function(s){ st.linhas[+s.dataset.exmet].met=s.value; });
+  document.querySelectorAll("#sheet [data-exent]").forEach(function(s){ st.linhas[+s.dataset.exent].ent=s.value; });
   return st;
 }
 function exImportar(){
@@ -1117,7 +1292,7 @@ function exImportar(){
   on.forEach(function(l){
     var k=l.data.slice(0,7), m=ensureMonth(k); meses[k]=1;
     if(l.saida){ m.gastos.push({id:uid(), valor:l.valor, cat:l.cat, met:l.met, desc:l.nome, data:l.data, obs:"", imp:l.imp}); ng++; }
-    else { m.entradas.push({id:uid(), nome:l.nome, valor:l.valor, imp:l.imp}); ne++; }
+    else { m.entradas.push({id:uid(), nome:l.ent||l.nome, valor:l.valor, imp:l.imp, orig:l.desc}); ne++; }
   });
   var ks=Object.keys(meses).sort(), ult=ks[ks.length-1];
   ui.year=+ult.slice(0,4); ui.month=+ult.slice(5,7)-1; ui.tab="gastos"; ui.filter=null;
