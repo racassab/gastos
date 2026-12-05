@@ -99,6 +99,16 @@ h3{font-size:1rem;font-weight:700;margin:0}
 .fchip{flex:0 0 auto;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:.85rem;color:var(--muted);display:flex;align-items:center;gap:6px;background:var(--surface)}
 .fchip[aria-pressed="true"]{border-color:var(--ink);color:var(--ink);font-weight:600}
 .dot{width:10px;height:10px;border-radius:3px;flex:0 0 auto;display:inline-block}
+.mes-tit{font-size:1rem;margin:4px 0 10px}
+.mes-bloco{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.mes-bloco .mb-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.mes-bloco .mb-t span{font-size:.8rem;color:var(--muted)}
+.mes-bloco .mb-d{font-size:.85rem;font-weight:600;white-space:nowrap}
+.mes-bloco .mb-c{color:var(--muted);font-size:.9rem}
+.mes-bloco.pend{border-color:var(--neg);border-width:1.5px}
+.mes-bloco.ok{background:transparent;opacity:.7}
+.mes-bloco.ok .mb-d{color:var(--muted);font-weight:500}
+.mb-lista{margin:4px 0 14px}
 .day{font-size:.8rem;color:var(--muted);margin:16px 0 6px;font-weight:600}
 .day:first-child{margin-top:0}
 .list{background:var(--surface);border-radius:16px;overflow:hidden;border:1px solid var(--line)}
@@ -583,7 +593,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 30;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 31;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2286,10 +2296,10 @@ function viewDespesas(g){
   if(!ds.length) return '<div class="empty"><p>Nenhum lançamento ainda.'+((g.membros||[]).length<2?' Convide as pessoas do grupo e comece a lançar.':'')+'</p><div class="stack">'+
     '<button class="btn" data-act="novaDespesa">Lançar despesa</button><button class="btn sec2" data-act="novaEntradaG">Lançar entrada</button>'+
     '<button class="btn sec2" data-act="compartilhar">Convidar pessoas</button><button class="btn sec2" data-act="swImport">Importar do Splitwise</button></div></div>';
-  var grupos=[], last=null;
-  ds.forEach(function(d){ var k=d.data||""; if(k!==last){ grupos.push({d:k,items:[]}); last=k; } grupos[grupos.length-1].items.push(d); });
-  return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button><button class="chip" data-act="gcatEdit">Editar categorias</button></div>'+
-    grupos.map(function(gr){
+  function dias(lista){
+    var grupos=[], last=null;
+    lista.forEach(function(d){ var k=d.data||""; if(k!==last){ grupos.push({d:k,items:[]}); last=k; } grupos[grupos.length-1].items.push(d); });
+    return grupos.map(function(gr){
     return '<div class="day">'+dayLabel(gr.d)+'</div><div class="list">'+gr.items.map(function(d){
       var pg=pagosDe(d), pt=d.partes||{}, pagadores=Object.keys(pg);
       if(d.tipo==="acerto"){
@@ -2313,6 +2323,37 @@ function viewDespesas(g){
         '<span><span class="v'+(ent?' pos':'')+'" style="display:block;text-align:right">'+(ent?'+':'')+gm(d.valor,g)+'</span><span class="pc '+ef.c+'" style="display:block">'+ef.t+'</span></span></button>';
     }).join("")+'</div>';
   }).join("");
+  }
+  /* o mês corrente fica aberto; meses futuros (parcelas) e meses anteriores ficam recolhidos.
+     Meses anteriores com saldo em aberto aparecem destacados; os já acertados, discretos. */
+  var mesAtual=hoje().slice(0,7), ab=ui.gAbertos||(ui.gAbertos={});
+  var atual=[], futuras=[], passados={};
+  ds.forEach(function(d){
+    var k=String(d.data||"").slice(0,7);
+    if(k===mesAtual) atual.push(d); else if(k>mesAtual) futuras.push(d); else (passados[k]=passados[k]||[]).push(d);
+  });
+  function bloco(chave,titulo,dir,lista,classe){
+    var aberto=!!ab[chave];
+    return '<button class="mes-bloco'+(classe?' '+classe:'')+'" data-act="gBloco" data-k="'+chave+'" aria-expanded="'+aberto+'"><span class="mb-t"><b>'+titulo+'</b><span>'+lista.length+(lista.length===1?' lançamento':' lançamentos')+'</span></span>'+
+      '<span class="mb-d">'+dir+'</span><span class="mb-c" aria-hidden="true">'+(aberto?'▴':'▾')+'</span></button>'+(aberto?'<div class="mb-lista">'+dias(lista)+'</div>':'');
+  }
+  var h='<h3 class="mes-tit">'+MESES[+mesAtual.slice(5,7)-1]+' de '+mesAtual.slice(0,4)+'</h3>';
+  h+= atual.length ? dias(atual) : '<p class="sub">Nenhum lançamento neste mês ainda.</p>';
+  if(futuras.length){
+    var tf=futuras.reduce(function(a,d){ return a+(d.tipo==="acerto"?0:Number(d.valor)||0); },0);
+    h+='<div style="margin-top:18px">'+bloco("fut","Próximos meses",gm(tf,g),futuras.slice().reverse(),"")+'</div>';
+  }
+  var ks=Object.keys(passados).sort().reverse();
+  if(ks.length){
+    h+='<h3 class="mes-tit" style="margin-top:22px">Meses anteriores</h3>';
+    h+=ks.map(function(k){
+      var bm=saldos(g,k), aberto=0; Object.keys(bm).forEach(function(u){ if(bm[u]>0) aberto+=bm[u]; });
+      var nome=MESES[+k.slice(5,7)-1]+' de '+k.slice(0,4);
+      return aberto>0.004 ? bloco(k,nome,'<span class="neg">'+gm(aberto,g)+' em aberto</span>',passados[k],"pend")
+                          : bloco(k,nome,'acertado ✓',passados[k],"ok");
+    }).join("");
+  }
+  return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button><button class="chip" data-act="gcatEdit">Editar categorias</button></div>'+h;
 }
 function viewResumoGrupo(g){
   var me=C.user.uid, total=0, minha=0, paguei=0, ent=0, porCat={}, porMes={};
@@ -3133,7 +3174,7 @@ document.addEventListener("click",function(ev){
     case "novoGrupo": grupoSheet(null); break;
     case "editarGrupo": grupoSheet(C.grupos[ui.grupo]); break;
     case "salvarGrupo": salvarGrupo(); break;
-    case "abrirGrupo": ui.grupo=t.dataset.id; ui.gtab="despesas"; ui.gmes=null; render(); window.scrollTo({top:0}); break;
+    case "abrirGrupo": ui.grupo=t.dataset.id; ui.gtab="despesas"; ui.gmes=null; ui.gAbertos={}; render(); window.scrollTo({top:0}); break;
     case "voltarGrupos": ui.grupo=null; render(); window.scrollTo({top:0}); break;
     case "gtab": ui.gtab=t.dataset.t; render(); break;
     case "novaDespesa": if(C.grupos[ui.grupo]) despesaSheet(C.grupos[ui.grupo],null,"gasto"); break;
@@ -3184,6 +3225,7 @@ document.addEventListener("click",function(ev){
     case "delDespesa": delDespesa(); break;
     case "novoAcerto": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,t.dataset.ref?{ref:t.dataset.ref}:null); break;
     case "acertoSug": if(C.grupos[ui.grupo]) acertoSheet(C.grupos[ui.grupo],null,{de:t.dataset.de,para:t.dataset.para,v:+t.dataset.v,ref:t.dataset.ref||""}); break;
+    case "gBloco": var abx=ui.gAbertos||(ui.gAbertos={}); abx[t.dataset.k]=!abx[t.dataset.k]; render(); break;
     case "gmes": ui.gmes=t.dataset.m||null; render(); if(ui.gtab!=="saldos"){ ui.gtab="saldos"; render(); } break;
     case "salvarAcerto": salvarAcerto(); break;
     case "compartilhar": compartilhar(false); break;
