@@ -593,7 +593,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 31;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 32;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2325,7 +2325,7 @@ function viewDespesas(g){
   }).join("");
   }
   /* o mês corrente fica aberto; meses futuros (parcelas) e meses anteriores ficam recolhidos.
-     Meses anteriores com saldo em aberto aparecem destacados; os já acertados, discretos. */
+     O que ficou pendente dos meses anteriores entra no saldo do topo. */
   var mesAtual=hoje().slice(0,7), ab=ui.gAbertos||(ui.gAbertos={});
   var atual=[], futuras=[], passados={};
   ds.forEach(function(d){
@@ -2347,11 +2347,10 @@ function viewDespesas(g){
   if(ks.length){
     h+='<h3 class="mes-tit" style="margin-top:22px">Meses anteriores</h3>';
     h+=ks.map(function(k){
-      var bm=saldos(g,k), aberto=0; Object.keys(bm).forEach(function(u){ if(bm[u]>0) aberto+=bm[u]; });
-      var nome=MESES[+k.slice(5,7)-1]+' de '+k.slice(0,4);
-      return aberto>0.004 ? bloco(k,nome,'<span class="neg">'+gm(aberto,g)+' em aberto</span>',passados[k],"pend")
-                          : bloco(k,nome,'acertado ✓',passados[k],"ok");
+      var tm=passados[k].reduce(function(a,d){ return a+(d.tipo==="acerto"?0:Number(d.valor)||0); },0);
+      return bloco(k,MESES[+k.slice(5,7)-1]+' de '+k.slice(0,4),gm(tm,g),passados[k],"");
     }).join("");
+    h+='<p class="sub" style="margin-top:6px">O que ficou pendente dos meses anteriores já está somado no saldo do topo.</p>';
   }
   return '<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="novaEntradaG">+ Entrada</button><button class="chip" data-act="novoAcerto">+ Pagamento entre pessoas</button><button class="chip" data-act="gcatEdit">Editar categorias</button></div>'+h;
 }
