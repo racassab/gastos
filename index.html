@@ -596,7 +596,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 34;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 35;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -936,12 +936,25 @@ function exNum(s){
   var n=Number(s); if(!isFinite(n)) return NaN;
   return Math.round((neg?-n:n)*100)/100;
 }
+var EX_MESES={jan:1,fev:2,feb:2,mar:3,abr:4,apr:4,mai:5,may:5,jun:6,jul:7,ago:8,aug:8,set:9,sep:9,out:10,oct:10,nov:11,dez:12,dec:12};
+/* faturas costumam trazer só dia e mês ("05/11", "12 NOV"): o ano é o que deixa a data no passado */
+function exAnoProvavel(mes,dia){
+  var t=new Date(), y=t.getFullYear(), d=new Date(y,mes-1,dia);
+  return d.getTime()>t.getTime()+45*864e5 ? y-1 : y;
+}
 function exData(s){
   if(s instanceof Date){ if(isNaN(s)) return ""; var d=new Date(s.getTime()+12*3600e3); return d.getUTCFullYear()+"-"+pad2(d.getUTCMonth()+1)+"-"+pad2(d.getUTCDate()); }
+  if(typeof s==="number" && s>20000 && s<80000){ var dx=new Date(Date.UTC(1899,11,30)+Math.round(s)*864e5); return dx.getUTCFullYear()+"-"+pad2(dx.getUTCMonth()+1)+"-"+pad2(dx.getUTCDate()); }   // data serial do Excel
   s=String(s||"").trim(); var m;
   if((m=s.match(/^(\d{4})(\d{2})(\d{2})/))) return m[1]+"-"+m[2]+"-"+m[3];
   if((m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1]+"-"+pad2(+m[2])+"-"+pad2(+m[3]);
   if((m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/))){ var y=+m[3]; if(y<100) y+=2000; return y+"-"+pad2(+m[2])+"-"+pad2(+m[1]); }
+  if((m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})$/)) && +m[2]>=1 && +m[2]<=12 && +m[1]>=1 && +m[1]<=31) return exAnoProvavel(+m[2],+m[1])+"-"+pad2(+m[2])+"-"+pad2(+m[1]);
+  var sn=s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  if((m=sn.match(/^(\d{1,2})\s*(?:de\s+|[\/.\-]\s*)?([a-z]{3})[a-z]*\.?(?:\s*(?:de\s+|[\/.\-]\s*)?(\d{2,4}))?/)) && EX_MESES[m[2]]){
+    var mm=EX_MESES[m[2]], yy=m[3]?+m[3]:exAnoProvavel(mm,+m[1]); if(yy<100) yy+=2000;
+    return yy+"-"+pad2(mm)+"-"+pad2(+m[1]);
+  }
   return "";
 }
 function exLimpar(d){
@@ -970,8 +983,8 @@ function exTabela(rows){
   for(var r=0; r<Math.min(rows.length,40) && hi<0; r++){
     h=rows[r].map(norm);
     var col=function(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; };
-    iData=col(/^(data|date|dt)\b/); iDesc=col(/descri|title|histori|lancamento|estabelec|memo|detalhe|titulo|^nome/);
-    iVal=col(/^(valor|amount|value|quantia|montante)/); iCred=col(/credito|^credit|entrada/); iDeb=col(/debito|^debit|saida/);
+    iData=col(/^(data|date|dt)\b/); iDesc=col(/descri|title|histori|lancamento|estabelec|memo|detalhe|titulo|^nome|^compra$|^loja|^comercio/);
+    iVal=col(/^(valor|amount|value|quantia|montante|r\$|preco)/); var iBRL=col(/^(valor.*|)r\$|em reais|\(brl\)/); if(iBRL>=0) iVal=iBRL;   // com colunas em R$ e US$, vale a de reais iCred=col(/credito|^credit|entrada/); iDeb=col(/debito|^debit|saida/);
     iTipo=col(/^(tipo|d\/c|c\/d|dc|cd|natureza|operacao)$/);
     iCat=col(/^categoria/); iParc=col(/^(parcela|parcelas|n parcela|num parcela)/); iTrans=col(/^(transacao|tipo de transacao|tipo de lancamento|tipo da transacao)/);
     if(!titular) rows[r].forEach(function(c,ci){ if(/^(cliente|titular|nome do cliente|correntista)\s*:?$/.test(norm(c))){ for(var cj=ci+1;cj<rows[r].length;cj++){ var v2=String(rows[r][cj]==null?"":rows[r][cj]).trim(); if(v2){ titular=v2; break; } } } });

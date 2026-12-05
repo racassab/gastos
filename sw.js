@@ -1,5 +1,5 @@
 // Ao mudar qualquer arquivo do app, aumente a versão para os celulares baixarem a atualização.
-const VERSION = "gastos-v34";
+const VERSION = "gastos-v35";
 const FILES = [
   "./", "index.html", "manifest.webmanifest", "firebase.js?v=4", "firebase-config.js",
   "fonts/sg-400.woff2", "fonts/sg-600.woff2", "fonts/sg-700.woff2", "fonts/sg-800.woff2",
