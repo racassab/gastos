@@ -583,7 +583,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 29;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 30;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -2264,7 +2264,6 @@ function despesasOrdenadas(g){
 }
 function viewGrupo(g){
   var me=C.user.uid, b=saldos(g), meuTotal=b[me]||0, hj=hoje(), meu=saldos(g,null,hj)[me]||0, t=TIPOS[g.tipo]||TIPOS.outro, n=(g.membros||[]).length;
-  var mesAtual=hj.slice(0,7), abertos=mesesDoGrupo(g).filter(function(k){ return k<=mesAtual; }).map(function(k){ return {k:k, v:saldos(g,k,hj)[me]||0}; }).filter(function(x){ return Math.abs(x.v)>0.004; });
   var sTot=situacao(meuTotal,g), bHoje=saldos(g,null,hj);
   var h='<button class="back" data-act="voltarGrupos">‹ Todos os grupos</button>'+
     '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px"><div style="min-width:0"><h2>'+esc(g.nome)+'</h2><p class="sub">'+t.nome+' · '+n+(n===1?' pessoa':' pessoas')+'</p></div>'+
@@ -2273,9 +2272,6 @@ function viewGrupo(g){
     '<section class="band in">'+guilloche()+
     '<div class="lbl">'+(meu>0.004?"Você tem a receber até hoje":meu<-0.004?"Você deve até hoje":"Até hoje")+'</div>'+
     '<div class="big">'+(Math.abs(meu)>0.004?gm(Math.abs(meu),g):"Em dia")+'</div>'+
-    (abertos.length ? '<div class="abertos" role="list" aria-label="Meses em aberto">'+abertos.slice(-6).reverse().map(function(x){
-        return '<button class="aberto '+(x.v>0?'rec':'dev')+'" role="listitem" data-act="gmes" data-m="'+x.k+'"><span>'+nomeMesCurto(x.k)+'</span><b>'+(x.v>0?'+':'−')+gm(Math.abs(x.v),g)+'</b></button>';
-      }).join("")+(abertos.length>6?'<button class="aberto" data-act="gmes" data-m="">+'+(abertos.length-6)+'</button>':'')+'</div>' : '')+
     '<div class="tot-acum">Total acumulado'+(Math.abs(meuTotal-meu)>0.004?', com parcelas futuras':'')+': <b>'+(sTot.c?'você '+sTot.t:'em dia')+'</b></div>'+
     '</section>'+
     '<div class="seg" role="tablist">'+[["despesas","Lançamentos"],["saldos","Saldos"],["resumo","Resumo"],["grupo","Pessoas"]].map(function(x){
