@@ -22,4 +22,4 @@ window.GASTOS_RESPONSAVEL = { nome: "Raphael Metran Cassab", contato: "ra.cassab
 window.GASTOS_APPCHECK = { chave: "6LccAUAuAAAAALdaSsiBkwsEPKMrOVtbiW_Xg3ZO", tipo: "enterprise" };
 // Endereço do app no Firebase Hosting. Preenchido, quem abrir racassab.github.io/gastos é levado para cá.
 // Deixe vazio ("") para o endereço antigo voltar a funcionar sozinho.
-window.GASTOS_ENDERECO = "";
+window.GASTOS_ENDERECO = "https://gastos-bde8c.web.app/";
