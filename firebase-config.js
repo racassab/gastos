@@ -18,5 +18,8 @@ window.GASTOS_VAPID = "BJokq-yaP2yeZTXoge6StsMDm53I0CA6644TspWHpfdjWcZsUQKEYwdGK
 window.GASTOS_RESPONSAVEL = { nome: "Raphael Metran Cassab", contato: "ra.cassab@gmail.com" };
 // App Check (proteção contra acesso de fora do app). Enquanto chave estiver vazia, fica desligado.
 // chave: a chave de site do reCAPTCHA Enterprise / Fraud Defense (pública; pode ficar no GitHub).
-// Chave "gastos app check", criada em 05/12/2026 no Google Cloud, domínio racassab.github.io.
+// Chave "gastos app check", criada em 05/12/2026 no Google Cloud. Domínios da chave: racassab.github.io e gastos-bde8c.web.app.
 window.GASTOS_APPCHECK = { chave: "6LccAUAuAAAAALdaSsiBkwsEPKMrOVtbiW_Xg3ZO", tipo: "enterprise" };
+// Endereço do app no Firebase Hosting. Preenchido, quem abrir racassab.github.io/gastos é levado para cá.
+// Deixe vazio ("") para o endereço antigo voltar a funcionar sozinho.
+window.GASTOS_ENDERECO = "";

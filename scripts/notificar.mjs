@@ -9,7 +9,7 @@ if (!sa.project_id) { console.error("Falta o segredo FIREBASE_SERVICE_ACCOUNT no
 admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore();
 const teste = String(process.env.TESTE || "").toLowerCase() === "true";
-const SITE = process.env.SITE_URL || "https://racassab.github.io/gastos/";
+const SITE = process.env.SITE_URL || "https://gastos-bde8c.web.app/";
 
 const MESES = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 const agora = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));

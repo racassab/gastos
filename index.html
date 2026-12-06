@@ -15,6 +15,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Gastos">
 <script src="firebase-config.js"></script>
+<script>
+// Endereço novo do app (Firebase Hosting). Quem abrir o endereço antigo é levado para lá, com convites e atalhos (#...) preservados.
+(function(){ var n=window.GASTOS_ENDERECO; if(n && location.hostname==="racassab.github.io") location.replace(n.replace(/\/$/,"")+"/"+location.search+location.hash); })();
+</script>
 <style>
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/sg-400.woff2) format("woff2");font-weight:400 500;font-display:swap}
 @font-face{font-family:"Schibsted Grotesk";src:url(fonts/sg-600.woff2) format("woff2");font-weight:600;font-display:swap}
@@ -1680,6 +1684,8 @@ function carregarFB(){
 function iniciarNuvem(){
   if(!NUVEM_OK){ statusNuvem(); return; }
   carregarFB().then(function(){
+    // No Firebase Hosting, o login com Google termina no próprio endereço do app (evita o erro "missing initial state" no iPhone).
+    if(/\.(web\.app|firebaseapp\.com)$/.test(location.hostname)) CFG.authDomain=location.hostname;
     var app=C.app=FB.initializeApp(CFG);
     // App Check: prova ao Firebase que o acesso vem deste app (reCAPTCHA invisível). Só liga com a chave no firebase-config.js.
     var AC=window.GASTOS_APPCHECK||{};

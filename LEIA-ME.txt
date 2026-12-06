@@ -27,7 +27,7 @@ ATIVAR AS CONTAS (uma vez só, uns 15 minutos, gratuito)
 3. Ligar o login
    - Menu Criação > Authentication > Vamos começar.
    - Aba "Método de login": ative "E-mail/senha" e ative "Google" (escolha seu e-mail de suporte).
-   - Aba "Configurações" > "Domínios autorizados" > Adicionar domínio: racassab.github.io
+   - Aba "Configurações" > "Domínios autorizados": confira se gastos-bde8c.web.app está na lista (vem por padrão).
 
 4. Criar o banco de dados
    - Menu Criação > Firestore Database > Criar banco de dados.
@@ -62,11 +62,23 @@ COMO FUNCIONA
 
 APP CHECK (proteção contra acesso de fora do app)
   1. Google Cloud console (projeto gastos-bde8c) > reCAPTCHA (Fraud Defense): ative a API se pedir e crie
-     uma chave do tipo Web (pontuação, sem desafio) com o domínio racassab.github.io (nunca localhost).
+     uma chave do tipo Web (pontuação, sem desafio) com os domínios gastos-bde8c.web.app e racassab.github.io (nunca localhost).
   2. Firebase > Segurança > App Check > Apps: registre o app web com o provedor reCAPTCHA Enterprise e essa chave.
   3. Cole a chave em window.GASTOS_APPCHECK no fim do firebase-config.js e suba o arquivo.
   4. Espere alguns dias olhando as métricas do App Check (pedidos verificados x não verificados).
   5. Só então ative a aplicação obrigatória ("Aplicar") para o Cloud Firestore e para o Authentication.
+
+ENDEREÇO DO APP (Firebase Hosting)
+  O app fica em https://gastos-bde8c.web.app. Cada envio ao GitHub (branch main) é publicado lá
+  sozinho pelo .github/workflows/publicar.yml (aba Actions do GitHub mostra se deu certo).
+  Ele usa o mesmo segredo FIREBASE_SERVICE_ACCOUNT do resumo mensal; essa conta de serviço precisa
+  do papel "Administrador do Firebase Hosting" (Google Cloud > IAM).
+  Por que saiu do GitHub Pages: no iPhone, o login com Google falhava ("missing initial state")
+  porque terminava em outro site (firebaseapp.com). No Hosting ele termina no próprio endereço do app.
+  Para isso, o cliente OAuth "Web client (auto created by Google Service)" (Google Cloud > APIs e
+  serviços > Credenciais) tem o URI de redirecionamento https://gastos-bde8c.web.app/__/auth/handler.
+  O endereço antigo (racassab.github.io/gastos) leva para o novo enquanto GASTOS_ENDERECO estiver
+  preenchido no firebase-config.js.
 
 ATUALIZANDO O APP
 Ao trocar qualquer arquivo, mude a linha const VERSION = "gastos-v21" no sw.js
