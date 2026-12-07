@@ -600,7 +600,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 38;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 39;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -1583,7 +1583,7 @@ function exProcessar(r){
       var lsug = pc ? Object.assign({},l,{desc:pc.limpo}) : l;
       var sug=exSugerir(lsug,fat,hist), se=saida?{ent:""}:exSugerirEntrada(l,hist);
       var ehFatura = !fat && saida && /pagamento (de )?fatura|fatura do cartao|fatura cartao|pgto fatura|pag fatura|pagamento cartao de credito/.test(n);
-      var data=l.data, serie=null, motivo="", nota="";
+      var data=l.data, serie=null, motivo="", nota="", mesmo=false;
       if(pc){
         if(refMes && data.slice(0,7)<refMes){ var rm=exSomarMeses(refMes,0); data=dataNoMes(l.data,rm.y,rm.m); }   // compra antiga: a parcela entra no mês da fatura
         serie=serieDe(pc.limpo,pc.n,Math.abs(l.valor));
@@ -1592,7 +1592,7 @@ function exProcessar(r){
       else if(fat && !saida) motivo="pagamento ou estorno na fatura";
       else if(pc && serie && serie.tem[pc.i]) motivo="parcela "+pc.i+"/"+pc.n+" já lançada antes";
       else if(ehFatura && faturaCoberta(l.data)) motivo="as compras desta fatura já vieram pela importação da fatura";
-      else if(exMesmoTitular(l.desc,n,meusNomes)) motivo="transferência entre contas suas (mesmo titular)";
+      else if(!fat && exMesmoTitular(l.desc,n,meusNomes)){ motivo="transferência entre contas suas (mesmo titular)"; mesmo=true; }
       else if(/resgate|estorno|saldo anterior|saldo do dia|^saldo/.test(n)) motivo="resgate, estorno ou saldo";
       else if(saida && !ehFatura && jaLancado(l)) motivo="talvez você já tenha lançado à mão (mesmo valor e data próxima)";
       if(ehFatura && !motivo) nota="fatura do cartão: conta como um gasto até você importar a fatura detalhada";
@@ -1604,7 +1604,7 @@ function exProcessar(r){
       if(ehFatura) cat=exAchar("cat",["Fatura do cartão","Cartão de crédito","Cartão","Fatura"]) || padrao("cat");
       return {i:i, data:data, desc:l.desc, nome:(pc?exLimpar(pc.limpo):exLimpar(l.desc))||l.desc, valor:Math.abs(l.valor), saida:saida, cat:cat, met:(fat||ehFatura)?cartaoMet:sug.met,
         aprendido:saida?sug.aprendido:se.origem==="igual", parecido:saida?sug.parecido:se.origem==="parecido", hint:saida&&!ehFatura?sug.hint:(se.hint||""), ent:se.ent||"",
-        imp:imp, dup:!!existentes[imp], on:!motivo, motivo:motivo, nota:nota, fat:ehFatura, parc:pc?{i:pc.i,n:pc.n}:null, serie:serie};
+        imp:imp, dup:!!existentes[imp], on:!motivo, motivo:motivo, nota:nota, fat:ehFatura, parc:pc?{i:pc.i,n:pc.n}:null, serie:serie, mesmo:mesmo};
     }).sort(function(a,b){ return a.data<b.data?-1:a.data>b.data?1:a.i-b.i; });
     // fatura: pagamentos desta fatura que já entraram pelo extrato da conta (para não contar duas vezes)
     var subst=[], fatRef=datas.length ? datas[datas.length-1] : "";
@@ -1630,7 +1630,10 @@ function exPrevia(){
     h+='<div class="alerta" style="border-width:1px"><h3 style="color:var(--ink)">Pagamento desta fatura já lançado</h3><p class="sub" style="margin:0 0 6px">O extrato da conta trouxe o pagamento como um gasto só. Para não contar duas vezes, ele sai e as compras detalhadas entram no lugar.</p>'+
       st.subst.map(function(p,i){ return '<label class="opcao" style="margin:6px 0 0"><input type="checkbox" data-exsub="'+i+'"'+(p.on?' checked':'')+'><span>Remover <b>'+esc(p.desc||"Fatura")+'</b> de '+p.data.split("-").reverse().join("/")+' ('+brl(p.valor)+')</span></label>'; }).join("")+'</div>';
   }
-  h+='<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="exTodos" data-v="1">Marcar todos</button><button class="chip" data-act="exTodos" data-v="0">Desmarcar todos</button></div>'+
+  h+='<div class="quick" style="justify-content:flex-start"><button class="chip" data-act="exTodos" data-v="1">Marcar todos</button><button class="chip" data-act="exTodos" data-v="0">Desmarcar todos</button>'+
+    (function(){ var ms=L.filter(function(l){ return l.mesmo; }); if(!ms.length) return "";
+      var todas=ms.every(function(l){ return l.on; });
+      return '<button class="chip" data-act="exMesmo" data-v="'+(todas?0:1)+'" aria-pressed="'+todas+'">'+(todas?'Tirar':'Incluir')+' transferências entre minhas contas ('+ms.length+')</button>'; })()+'</div>'+
     '<div class="list">'+L.map(function(l,idx){
       return '<div class="row" style="flex-wrap:wrap;align-items:flex-start'+(l.on?'':';opacity:.55')+'">'+
         '<input type="checkbox" data-exon="'+idx+'"'+(l.on?' checked':'')+' style="width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:0 0 auto" aria-label="Importar '+esc(l.nome)+'">'+
@@ -3446,6 +3449,7 @@ document.addEventListener("click",function(ev){
     case "exEscolher": document.getElementById("exFile").click(); break;
     case "exSenhaOk": exUsarSenha(); break;
     case "exImportar": exImportar(); break;
+    case "exMesmo": var sm=exLer(); sm.linhas.forEach(function(l){ if(l.mesmo) l.on = t.dataset.v==="1"; }); exPrevia(); break;
     case "exTodos": var sx=exLer(); sx.linhas.forEach(function(l){ l.on = t.dataset.v==="1" && !l.dup; }); exPrevia(); break;
     case "swEscolher": document.getElementById("swFile").click(); break;
     case "swImportar": swImportar(); break;
