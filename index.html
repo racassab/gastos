@@ -600,7 +600,7 @@ function viewAno(){
 }
 
 /* ---------- folha (formulários) ---------- */
-var APP_VERSAO = 35;   /* acompanhe o número de VERSION no sw.js */
+var APP_VERSAO = 38;   /* acompanhe o número de VERSION no sw.js */
 var sheetState=null, lastFocus=null;
 
 /* ---------- botão voltar do celular ----------
@@ -978,47 +978,208 @@ function exOFX(txt){
   return {linhas:out, cartao:cartao};
 }
 function exCSV(txt){ return exTabela(swCSV(txt)); }
-/* tabela (de CSV ou planilha): acha a linha de títulos nas primeiras linhas, mesmo com dados do banco antes dela */
+/* tabela (de CSV ou planilha): acha a linha de títulos, mesmo com dados do banco antes dela.
+   Faturas como a do BTG têm vários blocos (pagamentos, créditos, compras), cada um com a sua linha de títulos:
+   cada bloco usa as próprias colunas, e o que vem em bloco de pagamento ou crédito não é gasto. */
 function exTabela(rows){
   rows=(rows||[]).filter(function(r){ return r && r.some(function(c){ return String(c==null?"":c).trim(); }); });
   if(rows.length<2) return null;
-  var norm=function(c){ return String(c==null?"":c).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim(); };
-  var hi=-1, h, iData, iDesc, iVal, iCred, iDeb, iTipo, iCat, iTrans, iParc, titular="";
-  for(var r=0; r<Math.min(rows.length,40) && hi<0; r++){
-    h=rows[r].map(norm);
-    var col=function(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; };
-    iData=col(/^(data|date|dt)\b/);
-    iVal=col(/^(valor|amount|value|quantia|montante|r\$|preco)/); var iBRL=col(/^(valor.*|)r\$|em reais|\(brl\)/); if(iBRL>=0) iVal=iBRL;   // com colunas em R$ e US$, vale a de reais
-    iCred=col(/credito|^credit|entrada/); iDeb=col(/debito|^debit|saida/);
-    iTipo=col(/^(tipo|d\/c|c\/d|dc|cd|natureza|operacao)$/);
-    iCat=col(/^categoria/); iParc=col(/^(parcela|parcelas|n parcela|num parcela)/); iTrans=col(/^(transacao|tipo de transacao|tipo de lancamento|tipo da transacao)/);
+  var norm=function(c){ return String(c==null?"":c).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").trim(); };
+  function titulos(row){
+    var h=row.map(norm), col=function(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; };
+    var c={h:h};
+    c.iData=col(/^(data|date|dt)\b/);
+    c.iVal=col(/^(valor|amount|value|quantia|montante|r\$|preco)/); var iBRL=col(/^(valor.*|)r\$|em reais|\(brl\)/); if(iBRL>=0) c.iVal=iBRL;   // com colunas em R$ e US$, vale a de reais
+    c.iCred=col(/credito|^credit|entrada/); c.iDeb=col(/debito|^debit|saida/);
+    c.iTipo=col(/^(tipo|d\/c|c\/d|dc|cd|natureza|operacao)$/);
+    c.iCat=col(/^categoria/); c.iParc=col(/^(parcela|parcelas|n parcela|num parcela)/); c.iTrans=col(/^(transacao|tipo de transacao|tipo de lancamento|tipo da transacao)/);
     // descrição: os nomes mais claros primeiro (assim "Descrição" vence "Nome no cartão"), sem pegar a coluna de data, valor ou tipo
-    iDesc=-1;
+    c.iDesc=-1;
     [/descri/,/histori/,/estabelec/,/^(title|titulo)/,/memo|detalhe/,/lancamento/,/^(nome|compra$|loja|comercio)/].some(function(re){
-      for(var i=0;i<h.length;i++) if(re.test(h[i]) && i!==iData && i!==iVal && i!==iTrans && i!==iTipo){ iDesc=i; return true; }
+      for(var i=0;i<h.length;i++) if(re.test(h[i]) && i!==c.iData && i!==c.iVal && i!==c.iTrans && i!==c.iTipo){ c.iDesc=i; return true; }
       return false;
     });
-    if(!titular) rows[r].forEach(function(c,ci){ if(/^(cliente|titular|nome do cliente|correntista)\s*:?$/.test(norm(c))){ for(var cj=ci+1;cj<rows[r].length;cj++){ var v2=String(rows[r][cj]==null?"":rows[r][cj]).trim(); if(v2){ titular=v2; break; } } } });
-    if(iData>=0 && iDesc>=0 && (iVal>=0 || iCred>=0 || iDeb>=0)) hi=r;
+    return (c.iData>=0 && c.iDesc>=0 && (c.iVal>=0 || c.iCred>=0 || c.iDeb>=0)) ? c : null;
   }
-  if(hi<0) return null;
-  var cab=h.join(","), cartao = cab==="date,title,amount" || cab==="date,category,title,amount";
-  var out=[];
-  rows.slice(hi+1).forEach(function(rw){
+  var ehCredito=function(t){ return /pagamento|credito|estorno|devoluc|ajuste a credito|cashback/.test(t) && !/compra|despesa|lancamentos? (nacionai|internacionai)/.test(t); };
+  var B=null, secao="", titular="", cartao=false, out=[];
+  rows.forEach(function(rw){
+    var cheias=rw.filter(function(c){ return String(c==null?"":c).trim(); });
+    if(!titular) rw.forEach(function(c,ci){
+      var t=norm(c), m=t.match(/^(cliente|titular|nome do cliente|nome do titular|correntista)\s*:\s*(\S.*)$/);
+      if(m){ titular=String(c).replace(/^[^:]*:\s*/,"").trim(); return; }
+      if(/^(cliente|titular|nome do cliente|nome do titular|correntista|nome)\s*:?$/.test(t)){ for(var cj=ci+1;cj<rw.length;cj++){ var v2=String(rw[cj]==null?"":rw[cj]).trim(); if(v2){ titular=v2; break; } } }
+    });
+    var c=titulos(rw);
+    if(c){
+      B=c; B.credito=ehCredito(secao);
+      var cab=c.h.join(","); if(cab==="date,title,amount" || cab==="date,category,title,amount") cartao=true;
+      return;
+    }
+    if(cheias.length===1 && typeof cheias[0]==="string" && !exData(cheias[0])){ secao=norm(cheias[0]); if(B) B.credito=ehCredito(secao); return; }   // título de bloco ("Pagamentos", "Compras")
+    if(!B) return;
     var v;
-    if(iVal>=0) v=exNum(rw[iVal]);
-    else { var cr=exNum(rw[iCred]), db=exNum(rw[iDeb]); v=(cr>0?cr:0)-(Math.abs(db)>0?Math.abs(db):0); }
+    if(B.iVal>=0) v=exNum(rw[B.iVal]);
+    else { var cr=exNum(rw[B.iCred]), db=exNum(rw[B.iDeb]); v=(cr>0?cr:0)-(Math.abs(db)>0?Math.abs(db):0); }
     if(isNaN(v) || !v) return;
-    if(iTipo>=0 && v>0 && /^(d|deb|saida)/i.test(norm(rw[iTipo]))) v=-v;
+    if(B.iTipo>=0 && v>0 && /^(d|deb|saida)/i.test(norm(rw[B.iTipo]))) v=-v;
     if(cartao) v=-v;   // na fatura do Nubank, compras vêm positivas
-    var d=exData(rw[iData]); if(!d) return;
-    var desc=String(rw[iDesc]==null?"":rw[iDesc]).trim(); if(!desc) return;
+    var d=exData(rw[B.iData]); if(!d) return;
+    var desc=String(rw[B.iDesc]==null?"":rw[B.iDesc]).trim(); if(!desc) return;
     if(/^saldo (diario|do dia|anterior|final|atual|disponivel|em conta)\b/.test(norm(desc))) return;   // linhas de saldo não são lançamentos
     var cel=function(i){ return i>=0 && rw[i]!=null ? String(rw[i]).trim() : ""; };
-    out.push({data:d, desc:desc, valor:v, tipo:"", trans:cel(iTrans), bcat:cel(iCat), parcCol:cel(iParc)});
+    out.push({data:d, desc:desc, valor:v, tipo:"", trans:cel(B.iTrans), bcat:cel(B.iCat), parcCol:cel(B.iParc), credito:B.credito||undefined});
   });
+  if(!out.length) return null;
   return {linhas:out, cartao:cartao, titular:titular};
 }
+/* ---------- planilha com senha (Excel "Agile", o padrão do Excel e da maioria dos bancos) ----------
+   A senha só serve para abrir o arquivo neste aparelho: não é guardada nem enviada. */
+function exCFB(u8){
+  var dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  if(u8.length<512 || dv.getUint32(0,true)!==0xE011CFD0) return null;
+  var ss=1<<dv.getUint16(30,true), mss=1<<dv.getUint16(32,true), corte=dv.getUint32(56,true);
+  var off=function(s){ return (s+1)*ss; };
+  var difat=[], i, s;
+  for(i=0;i<109;i++){ s=dv.getUint32(76+4*i,true); if(s<0xFFFFFFFA) difat.push(s); }
+  s=dv.getUint32(68,true);
+  for(var g=0; s<0xFFFFFFFA && g<10000; g++){
+    for(i=0;i<ss/4-1;i++){ var x=dv.getUint32(off(s)+4*i,true); if(x<0xFFFFFFFA) difat.push(x); }
+    s=dv.getUint32(off(s)+ss-4,true);
+  }
+  var fat=[];
+  difat.forEach(function(fs){ for(var k=0;k<ss/4;k++) fat.push(dv.getUint32(off(fs)+4*k,true)); });
+  var cadeia=function(t,s){ var out=[], n=0; while(s<0xFFFFFFFA && n++<1e6){ out.push(s); s=t[s]; } return out; };
+  var ler=function(s,tam){ var out=new Uint8Array(tam), p=0; cadeia(fat,s).forEach(function(x){ if(p<tam){ var o=off(x), q=Math.min(ss,tam-p); out.set(u8.subarray(o,o+q),p); p+=q; } }); return out; };
+  var dirs=cadeia(fat,dv.getUint32(48,true)), ent=[];
+  dirs.forEach(function(d){
+    for(var k=0;k<ss/128;k++){
+      var o=off(d)+128*k, nl=dv.getUint16(o+64,true), tipo=u8[o+66], nome="";
+      for(var c=0;c<nl/2-1;c++) nome+=String.fromCharCode(dv.getUint16(o+2*c,true));
+      ent.push({nome:nome, tipo:tipo, ini:dv.getUint32(o+116,true), tam:dv.getUint32(o+120,true)});
+    }
+  });
+  var raiz=ent[0], mini=null, minifat=null;
+  var stream=function(nome){
+    var e=ent.filter(function(x){ return x.tipo===2 && x.nome===nome; })[0]; if(!e) return null;
+    if(e.tam>=corte) return ler(e.ini,e.tam);
+    if(!mini){
+      mini=ler(raiz.ini,raiz.tam);
+      var mf=ler(dv.getUint32(60,true),dv.getUint32(64,true)*ss), mdv=new DataView(mf.buffer);
+      minifat=[]; for(var k=0;k<mf.length/4;k++) minifat.push(mdv.getUint32(4*k,true));
+    }
+    var out=new Uint8Array(e.tam), p=0;
+    cadeia(minifat,e.ini).forEach(function(x){ if(p<e.tam){ var q=Math.min(mss,e.tam-p); out.set(mini.subarray(x*mss,x*mss+q),p); p+=q; } });
+    return out;
+  };
+  return {stream:stream};
+}
+/* SHA-512 e SHA-1 em JavaScript: a senha passa por 100 mil rodadas de hash, rápido assim até no celular */
+var EX_K512=(function(){
+  var h="428a2f98d728ae22 7137449123ef65cd b5c0fbcfec4d3b2f e9b5dba58189dbbc 3956c25bf348b538 59f111f1b605d019 923f82a4af194f9b ab1c5ed5da6d8118 d807aa98a3030242 12835b0145706fbe 243185be4ee4b28c 550c7dc3d5ffb4e2 72be5d74f27b896f 80deb1fe3b1696b1 9bdc06a725c71235 c19bf174cf692694 e49b69c19ef14ad2 efbe4786384f25e3 0fc19dc68b8cd5b5 240ca1cc77ac9c65 2de92c6f592b0275 4a7484aa6ea6e483 5cb0a9dcbd41fbd4 76f988da831153b5 983e5152ee66dfab a831c66d2db43210 b00327c898fb213f bf597fc7beef0ee4 c6e00bf33da88fc2 d5a79147930aa725 06ca6351e003826f 142929670a0e6e70 27b70a8546d22ffc 2e1b21385c26c926 4d2c6dfc5ac42aed 53380d139d95b3df 650a73548baf63de 766a0abb3c77b2a8 81c2c92e47edaee6 92722c851482353b a2bfe8a14cf10364 a81a664bbc423001 c24b8b70d0f89791 c76c51a30654be30 d192e819d6ef5218 d69906245565a910 f40e35855771202a 106aa07032bbd1b8 19a4c116b8d2d0c8 1e376c085141ab53 2748774cdf8eeb99 34b0bcb5e19b48a8 391c0cb3c5c95a63 4ed8aa4ae3418acb 5b9cca4f7763e373 682e6ff3d6b2b8a3 748f82ee5defb2fc 78a5636f43172f60 84c87814a1f0ab72 8cc702081a6439ec 90befffa23631e28 a4506cebde82bde9 bef9a3f7b2c67915 c67178f2e372532b ca273eceea26619c d186b8c721c0c207 eada7dd6cde0eb1e f57d4f7fee6ed178 06f067aa72176fba 0a637dc5a2c898a6 113f9804bef90dae 1b710b35131c471b 28db77f523047d84 32caab7b40c72493 3c9ebe0a15c9bebc 431d67c49c100d4c 4cc5d4becb3e42b6 597f299cfc657e2a 5fcb6fab3ad6faec 6c44198c4a475817".split(" ");
+  var a=[]; h.forEach(function(x){ a.push(parseInt(x.slice(0,8),16)|0, parseInt(x.slice(8),16)|0); }); return a;
+})();
+var EX_W512=new Int32Array(160);
+function exSHA512(m){
+  var H=[0x6a09e667,0xf3bcc908|0,0xbb67ae85|0,0x84caa73b|0,0x3c6ef372,0xfe94f82b|0,0xa54ff53a|0,0x5f1d36f1,0x510e527f,0xade682d1|0,0x9b05688c|0,0x2b3e6c1f,0x1f83d9ab,0xfb41bd6b|0,0x5be0cd19,0x137e2179];
+  var L=m.length, n=((L+17+127)>>7)<<7, b=new Uint8Array(n); b.set(m); b[L]=0x80;
+  var bits=L*8; b[n-1]=bits&255; b[n-2]=(bits>>>8)&255; b[n-3]=(bits>>>16)&255; b[n-4]=(bits>>>24)&255; b[n-5]=Math.floor(bits/4294967296)&255;
+  var W=EX_W512, K=EX_K512;
+  for(var o=0;o<n;o+=128){
+    for(var t=0;t<32;t++) W[t]=(b[o+4*t]<<24)|(b[o+4*t+1]<<16)|(b[o+4*t+2]<<8)|b[o+4*t+3];
+    for(t=16;t<80;t++){
+      var xh=W[2*t-30], xl=W[2*t-29];
+      var s0h=((xh>>>1)|(xl<<31))^((xh>>>8)|(xl<<24))^(xh>>>7), s0l=((xl>>>1)|(xh<<31))^((xl>>>8)|(xh<<24))^((xl>>>7)|(xh<<25));
+      xh=W[2*t-4]; xl=W[2*t-3];
+      var s1h=((xh>>>19)|(xl<<13))^((xl>>>29)|(xh<<3))^(xh>>>6), s1l=((xl>>>19)|(xh<<13))^((xh>>>29)|(xl<<3))^((xl>>>6)|(xh<<26));
+      var lo=(s0l>>>0)+(s1l>>>0)+(W[2*t-13]>>>0)+(W[2*t-31]>>>0);
+      W[2*t]=(s0h+s1h+W[2*t-14]+W[2*t-32]+(lo/4294967296|0))|0; W[2*t+1]=lo|0;
+    }
+    var ah=H[0],al=H[1],bh=H[2],bl=H[3],ch=H[4],cl=H[5],dh=H[6],dl=H[7],eh=H[8],el=H[9],fh=H[10],fl=H[11],gh=H[12],gl=H[13],hh=H[14],hl=H[15];
+    for(t=0;t<80;t++){
+      var S1h=((eh>>>14)|(el<<18))^((eh>>>18)|(el<<14))^((el>>>9)|(eh<<23)), S1l=((el>>>14)|(eh<<18))^((el>>>18)|(eh<<14))^((eh>>>9)|(el<<23));
+      var chh=(eh&fh)^(~eh&gh), chl=(el&fl)^(~el&gl);
+      var t1l=(hl>>>0)+(S1l>>>0)+(chl>>>0)+(K[2*t+1]>>>0)+(W[2*t+1]>>>0);
+      var t1h=(hh+S1h+chh+K[2*t]+W[2*t]+(t1l/4294967296|0))|0; t1l=t1l|0;
+      var S0h=((ah>>>28)|(al<<4))^((al>>>2)|(ah<<30))^((al>>>7)|(ah<<25)), S0l=((al>>>28)|(ah<<4))^((ah>>>2)|(al<<30))^((ah>>>7)|(al<<25));
+      var mjh=(ah&bh)^(ah&ch)^(bh&ch), mjl=(al&bl)^(al&cl)^(bl&cl);
+      var t2l=(S0l>>>0)+(mjl>>>0), t2h=(S0h+mjh+(t2l/4294967296|0))|0; t2l=t2l|0;
+      hh=gh; hl=gl; gh=fh; gl=fl; fh=eh; fl=el;
+      var x=(dl>>>0)+(t1l>>>0); eh=(dh+t1h+(x/4294967296|0))|0; el=x|0;
+      dh=ch; dl=cl; ch=bh; cl=bl; bh=ah; bl=al;
+      x=(t1l>>>0)+(t2l>>>0); ah=(t1h+t2h+(x/4294967296|0))|0; al=x|0;
+    }
+    var v=[ah,al,bh,bl,ch,cl,dh,dl,eh,el,fh,fl,gh,gl,hh,hl];
+    for(t=0;t<16;t+=2){ var s=(H[t+1]>>>0)+(v[t+1]>>>0); H[t]=(H[t]+v[t]+(s/4294967296|0))|0; H[t+1]=s|0; }
+  }
+  var out=new Uint8Array(64); for(t=0;t<16;t++){ out[4*t]=H[t]>>>24; out[4*t+1]=H[t]>>>16; out[4*t+2]=H[t]>>>8; out[4*t+3]=H[t]; }
+  return out;
+}
+function exSHA1(m){
+  var H=[0x67452301,0xEFCDAB89|0,0x98BADCFE|0,0x10325476,0xC3D2E1F0|0];
+  var L=m.length, n=((L+9+63)>>6)<<6, b=new Uint8Array(n); b.set(m); b[L]=0x80;
+  var bits=L*8; b[n-1]=bits&255; b[n-2]=(bits>>>8)&255; b[n-3]=(bits>>>16)&255; b[n-4]=(bits>>>24)&255; b[n-5]=Math.floor(bits/4294967296)&255;
+  var W=new Int32Array(80);
+  for(var o=0;o<n;o+=64){
+    for(var t=0;t<16;t++) W[t]=(b[o+4*t]<<24)|(b[o+4*t+1]<<16)|(b[o+4*t+2]<<8)|b[o+4*t+3];
+    for(t=16;t<80;t++){ var x=W[t-3]^W[t-8]^W[t-14]^W[t-16]; W[t]=(x<<1)|(x>>>31); }
+    var a=H[0],bb=H[1],c=H[2],d=H[3],e=H[4];
+    for(t=0;t<80;t++){
+      var f=t<20?((bb&c)|(~bb&d))+0x5A827999:t<40?(bb^c^d)+0x6ED9EBA1:t<60?((bb&c)|(bb&d)|(c&d))+0x8F1BBCDC:(bb^c^d)+0xCA62C1D6;
+      var tmp=(((a<<5)|(a>>>27))+f+e+W[t])|0; e=d; d=c; c=(bb<<30)|(bb>>>2); bb=a; a=tmp;
+    }
+    H[0]=(H[0]+a)|0; H[1]=(H[1]+bb)|0; H[2]=(H[2]+c)|0; H[3]=(H[3]+d)|0; H[4]=(H[4]+e)|0;
+  }
+  var out=new Uint8Array(20); for(t=0;t<5;t++){ out[4*t]=H[t]>>>24; out[4*t+1]=H[t]>>>16; out[4*t+2]=H[t]>>>8; out[4*t+3]=H[t]; }
+  return out;
+}
+function exJunta(){ var n=0,i; for(i=0;i<arguments.length;i++) n+=arguments[i].length; var o=new Uint8Array(n), p=0; for(i=0;i<arguments.length;i++){ o.set(arguments[i],p); p+=arguments[i].length; } return o; }
+function exU32(i){ return new Uint8Array([i&255,(i>>>8)&255,(i>>>16)&255,(i>>>24)&255]); }
+function exB64(s){ var b=atob(s), o=new Uint8Array(b.length); for(var i=0;i<b.length;i++) o[i]=b.charCodeAt(i); return o; }
+function exTam(x,n,pad){ var o=new Uint8Array(n); o.fill(pad||0); o.set(x.subarray(0,n)); return o; }
+/* AES-CBC sem preenchimento (o navegador só faz com preenchimento: acrescenta um bloco de preenchimento válido) */
+function exAES(chave,iv,dados){
+  var sub=crypto.subtle, ult=dados.subarray(dados.length-16);
+  return sub.importKey("raw",chave,"AES-CBC",false,["encrypt","decrypt"]).then(function(k){
+    return sub.encrypt({name:"AES-CBC",iv:ult},k,new Uint8Array(16).fill(16)).then(function(p){
+      return sub.decrypt({name:"AES-CBC",iv:iv},k,exJunta(dados,new Uint8Array(p).subarray(0,16)));
+    });
+  }).then(function(r){ return new Uint8Array(r); });
+}
+/* devolve o .xlsx aberto (sem senha); erro {code:"senha"} se a senha não confere */
+function exAbrirComSenha(u8,senha){
+  var cfb=exCFB(u8), info=cfb && cfb.stream("EncryptionInfo"), pac=cfb && cfb.stream("EncryptedPackage");
+  if(!info || !pac) return Promise.reject({code:"formato"});
+  var xml=new TextDecoder().decode(info.subarray(8));
+  if(info[0]!==4 || info[2]!==4 || xml.indexOf("<encryption")<0) return Promise.reject({code:"formato"});
+  var doc=new DOMParser().parseFromString(xml.slice(xml.indexOf("<")),"application/xml");
+  var kd=doc.getElementsByTagName("keyData")[0], ek=null, all=doc.getElementsByTagName("*");
+  for(var i=0;i<all.length;i++) if(all[i].localName==="encryptedKey" && all[i].getAttribute("spinCount")) ek=all[i];
+  if(!kd || !ek) return Promise.reject({code:"formato"});
+  var hf=function(alg){ alg=String(alg||"").toUpperCase().replace("-",""); return alg==="SHA512"?exSHA512:alg==="SHA1"?exSHA1:null; };
+  var h=hf(ek.getAttribute("hashAlgorithm")), h2=hf(kd.getAttribute("hashAlgorithm"));
+  if(!h || !h2 || !/AES/i.test(ek.getAttribute("cipherAlgorithm")||"AES") || !/CBC/i.test(ek.getAttribute("cipherChaining")||"ChainingModeCBC")) return Promise.reject({code:"formato"});
+  var pw=new Uint8Array(senha.length*2); for(i=0;i<senha.length;i++){ var c=senha.charCodeAt(i); pw[2*i]=c&255; pw[2*i+1]=c>>8; }
+  var H=h(exJunta(exB64(ek.getAttribute("saltValue")),pw)), spin=+ek.getAttribute("spinCount");
+  for(i=0;i<spin;i++) H=h(exJunta(exU32(i),H));
+  var kb=+ek.getAttribute("keyBits")/8, bs=+ek.getAttribute("blockSize")||16;
+  var chaveSenha=exTam(h(exJunta(H,new Uint8Array([0x14,0x6e,0x0b,0xe7,0xab,0xac,0xd0,0xd6]))),kb,0x36);
+  return exAES(chaveSenha,exTam(exB64(ek.getAttribute("saltValue")),bs,0x36),exB64(ek.getAttribute("encryptedKeyValue"))).then(function(k){
+    var chave=k.subarray(0,+kd.getAttribute("keyBits")/8), sal=exB64(kd.getAttribute("saltValue")), kbs=+kd.getAttribute("blockSize")||16;
+    var tam=new DataView(pac.buffer,pac.byteOffset).getUint32(0,true), dados=pac.subarray(8), partes=[];
+    for(var s=0;s*4096<dados.length;s++){
+      var bloco=dados.subarray(s*4096,Math.min((s+1)*4096,dados.length));
+      bloco=bloco.subarray(0,bloco.length-bloco.length%16); if(!bloco.length) break;
+      partes.push(exAES(chave,exTam(h2(exJunta(sal,exU32(s))),kbs,0x36),bloco));
+    }
+    return Promise.all(partes);
+  }).catch(function(){ throw {code:"senha"}; }).then(function(ps){
+    var out=exJunta.apply(null,ps).subarray(0,new DataView(pac.buffer,pac.byteOffset).getUint32(0,true));
+    if(out[0]!==0x50 || out[1]!==0x4B) throw {code:"senha"};
+    return out;
+  });
+}
+function exTemSenha(u8){ try{ var c=exCFB(u8); return !!(c && c.stream("EncryptedPackage")); }catch(e){ return false; } }
 /* "Excel" de muitos bancos é, por dentro, uma página HTML com uma tabela */
 function exHTML(txt){
   var doc=new DOMParser().parseFromString(txt,"text/html"), melhor=null;
@@ -1269,10 +1430,13 @@ function exSheet(modo){
     '<div class="seg" role="tablist" style="margin-bottom:12px"><button role="tab" data-act="exModo" data-m="conta" aria-pressed="'+!fat+'" aria-selected="'+!fat+'">Extrato da conta</button><button role="tab" data-act="exModo" data-m="fatura" aria-pressed="'+fat+'" aria-selected="'+fat+'">Fatura do cartão</button></div>'+
     (fat
       ? '<p class="sub">Cada compra da fatura vira um gasto, com categoria sugerida. Compras parceladas ("Parcela 2/10") são reconhecidas e as parcelas seguintes já entram nos próximos meses. Se o pagamento desta fatura já veio pelo extrato da conta, o app oferece trocá-lo pelas compras detalhadas, para não contar duas vezes.</p>'+
-        '<div class="note-box"><b>Como baixar:</b> no app ou site do cartão, abra a <b>fatura</b> e procure <b>Exportar</b> ou <b>Baixar</b>, em <b>OFX</b>, <b>Excel</b> ou <b>CSV</b>. No Nubank, serve o CSV da fatura. Arquivos em PDF não funcionam.</div>'
+        '<div class="note-box"><b>Como baixar:</b> no app ou site do cartão, abra a <b>fatura</b> e procure <b>Exportar</b> ou <b>Baixar</b>, em <b>OFX</b>, <b>Excel</b> ou <b>CSV</b>. No Nubank, serve o CSV da fatura. Se a planilha tiver senha (como a do BTG), o app pede a senha. Arquivos em PDF não funcionam.</div>'
       : '<p class="sub">As saídas viram gastos e as entradas viram entradas, cada uma no mês da sua data. O pagamento da fatura do cartão conta como um gasto, até você importar a fatura detalhada.</p>'+
         '<div class="note-box"><b>Como baixar:</b> no app ou site do banco, procure <b>Extrato → Exportar</b> e escolha <b>OFX</b> (às vezes chamado "Money" ou "Quicken"), <b>Excel</b> (XLSX ou XLS) ou <b>CSV</b>. Arquivos em PDF não funcionam.</div>')+
     '<input type="file" id="exFile" accept=".ofx,.qfx,.csv,.txt,.xlsx,.xls,application/x-ofx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>'+
+    '<div id="exSenhaBox" hidden><div class="field"><label for="exSenha">Esta planilha tem senha</label><input class="inp" id="exSenha" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></div>'+
+      '<p class="sub" style="margin-top:-4px">Use a senha que o banco informou para abrir o arquivo (no BTG, costuma ser parte do CPF; veja a mensagem ou o e-mail da fatura). Ela só é usada para abrir a planilha neste aparelho e não fica guardada.</p>'+
+      '<div class="tools" style="margin-bottom:10px"><button class="btn" data-act="exSenhaOk">Abrir com a senha</button></div></div>'+
     '<div class="err" id="fErr"></div>'+
     '<div class="actions"><button class="btn sec2" data-act="close">Cancelar</button><button class="btn" data-act="exEscolher">Escolher arquivo</button></div>',{type:"extrato", modo:modo});
 }
@@ -1284,6 +1448,7 @@ function exArquivo(file){
     var txt=(zip||ole) ? "" : exDecodificar(rd.result);
     // .xls em XML (Excel 2003) também vai para a biblioteca; .xls/.xlsx que por dentro é HTML ou CSV é lido aqui mesmo,
     // porque a biblioteca leria "05/11/2026" como mês/dia e "12,50" como 1250
+    if(ole && exTemSenha(new Uint8Array(rd.result))){ exPedirSenha(rd.result); return; }
     if(zip || ole || /urn:schemas-microsoft-com:office:spreadsheet/i.test(txt.slice(0,3000))){
       showErr(""); var bt=document.querySelector('#sheet [data-act="exEscolher"]'); if(bt){ bt.disabled=true; bt.textContent="Lendo planilha…"; }
       exPlanilha(rd.result).then(function(r){ exProcessar(r); }).catch(function(e){
@@ -1301,6 +1466,32 @@ function exArquivo(file){
   rd.onerror=function(){ showErr("Não consegui ler o arquivo."); };
   rd.readAsArrayBuffer(file);
 }
+var exSenhaBuf=null;
+function exPedirSenha(buf){
+  exSenhaBuf=buf; showErr("");
+  var bx=document.getElementById("exSenhaBox"); if(!bx) return;
+  bx.hidden=false; var inp=document.getElementById("exSenha"); inp.value=""; inp.focus();
+}
+function exUsarSenha(){
+  var inp=document.getElementById("exSenha"), pw=inp ? inp.value : "";
+  if(!exSenhaBuf) return;
+  if(!pw) return showErr("Digite a senha da planilha.","exSenha");
+  var bt=document.querySelector('#sheet [data-act="exSenhaOk"]'); if(bt){ bt.disabled=true; bt.textContent="Abrindo…"; }
+  showErr("");
+  var fim=function(){ if(bt){ bt.disabled=false; bt.textContent="Abrir com a senha"; } };
+  setTimeout(function(){   // deixa a tela mostrar "Abrindo…" antes da conta pesada
+    exAbrirComSenha(new Uint8Array(exSenhaBuf),pw).then(function(x){
+      return exPlanilha(x.buffer.slice(x.byteOffset,x.byteOffset+x.byteLength));
+    }).then(function(r){
+      fim(); exSenhaBuf=null; exProcessar(r);
+    }).catch(function(e){
+      fim();
+      var c=e && e.code;
+      showErr(c==="senha" ? "Senha incorreta. Confira e tente de novo." : c==="rede" ? "Para ler planilhas é preciso internet na primeira vez. Conecte-se e tente de novo." :
+        c==="formato" ? "Não consegui abrir essa planilha com senha. Abra o arquivo no Excel ou no Google Planilhas, salve uma cópia sem senha e importe a cópia." : "Não consegui ler essa planilha.", c==="senha"?"exSenha":null);
+    });
+  },30);
+}
 /* parcela escrita na descrição ou numa coluna: "Parcela 2/10", "PARC 02/10", "2 de 10", "(2/10)", "LOJA 02/10" */
 function exParcela(desc,col){
   var tenta=function(s,res){
@@ -1315,6 +1506,25 @@ function exParcela(desc,col){
   return {i:p.i, n:p.n, limpo:d.replace(p.txt," ").replace(/\s*[-–—|·]\s*$/,"").replace(/\s+/g," ").trim()};
 }
 function exSomarMeses(ym,k){ var y=+ym.slice(0,4), m=+ym.slice(5,7)-1+k; y+=Math.floor(m/12); m=((m%12)+12)%12; return {y:y, m:m}; }
+/* transferência entre contas da mesma pessoa: o nome de quem recebe/envia é o do titular do arquivo ou o da conta no app.
+   Bancos cortam e juntam nomes ("GABRIEL METRAN CAS", "Pix enviado - Gabriel M Cassab"): vale o primeiro nome
+   mais um sobrenome (ou o começo dele); "Gabriel Juncal" ou "Raphael Metran Cassab" não contam. */
+function exMesmoTitular(desc,n,nomes){
+  var toks=exNorm(desc).split(" ").filter(Boolean), liga=" de da do das dos e ";
+  return nomes.some(function(nome){
+    var t=exNorm(nome).split(" ").filter(function(w){ return w.length>=2 && liga.indexOf(" "+w+" ")<0; });
+    if(!t.length) return false;
+    if(t.length===1) return exNorm(exLimpar(desc))===t[0];
+    var tem=function(w){ return toks.some(function(x){ return x===w || (x.length>=3 && w.indexOf(x)===0); }); };
+    if(toks.indexOf(t[0])<0) return false;
+    var outros=t.slice(1).filter(tem).length;
+    if(!outros) return false;
+    // só o nome (sem pista de transferência) também vale, se a descrição é praticamente o nome
+    if(/pix|transf|\bted\b|\bdoc\b|\bentre contas\b|mesma titularidade/.test(n)) return true;
+    var resto=exNorm(exLimpar(desc)).split(" ").filter(function(x){ return x && liga.indexOf(" "+x+" ")<0 && t.indexOf(x)<0 && !t.some(function(w){ return x.length>=3 && w.indexOf(x)===0; }); });
+    return resto.length===0;
+  });
+}
 function exProcessar(r){
     var bt=document.querySelector('#sheet [data-act="exEscolher"]'); if(bt){ bt.disabled=false; bt.textContent="Escolher arquivo"; }
     if(!r || !r.linhas.length) return showErr("Não encontrei lançamentos nesse arquivo. Ele precisa ter colunas de data, descrição e valor (ou crédito e débito). PDF não funciona.");
@@ -1323,9 +1533,10 @@ function exProcessar(r){
     var fat=modo==="fatura";
     if(fat && !r.cartao){
       // numa fatura as compras costumam vir positivas: se a maioria é positiva, compras = saídas
-      var pos=0, neg=0; r.linhas.forEach(function(l){ if(l.valor>0) pos++; else neg++; });
+      var pos=0, neg=0; r.linhas.forEach(function(l){ if(l.credito) return; if(l.valor>0) pos++; else neg++; });
       if(pos>neg) r.linhas.forEach(function(l){ l.valor=-l.valor; });
     }
+    if(fat) r.linhas.forEach(function(l){ if(l.credito) l.valor=Math.abs(l.valor); });   // bloco de pagamentos/créditos da fatura: não é gasto
     var cartaoMet = exAchar("met",["Cartão de crédito","Crédito","Cartão"]) || padrao("met");
     var hist=exHistorico(), existentes={}, manuais=[], fatImps=[], series={}, pagFat=[];
     Object.keys(S.months).forEach(function(k){
@@ -1360,7 +1571,7 @@ function exProcessar(r){
       return fatImps.some(function(d){ var dt=t-Date.parse(d); return dt>0 && dt<=25*864e5; });
     }
     var vistos={};
-    var titularN=r.titular ? exNorm(r.titular) : "";
+    var meusNomes=[r.titular, meuNome()].filter(function(x){ return x && !/@/.test(x); });
     var datas=r.linhas.filter(function(l){ return l.data; }).map(function(l){ return l.data; }).sort();
     var refMes=datas.length ? datas[datas.length-1].slice(0,7) : "";   // mês de referência da fatura (o mais recente)
     var linhas=r.linhas.filter(function(l){ return l.data; }).map(function(l,i){
@@ -1381,7 +1592,7 @@ function exProcessar(r){
       else if(fat && !saida) motivo="pagamento ou estorno na fatura";
       else if(pc && serie && serie.tem[pc.i]) motivo="parcela "+pc.i+"/"+pc.n+" já lançada antes";
       else if(ehFatura && faturaCoberta(l.data)) motivo="as compras desta fatura já vieram pela importação da fatura";
-      else if(titularN && exNorm(l.desc)===titularN && /pix|transf|ted|doc/.test(n)) motivo="transferência entre contas suas (mesmo titular)";
+      else if(exMesmoTitular(l.desc,n,meusNomes)) motivo="transferência entre contas suas (mesmo titular)";
       else if(/resgate|estorno|saldo anterior|saldo do dia|^saldo/.test(n)) motivo="resgate, estorno ou saldo";
       else if(saida && !ehFatura && jaLancado(l)) motivo="talvez você já tenha lançado à mão (mesmo valor e data próxima)";
       if(ehFatura && !motivo) nota="fatura do cartão: conta como um gasto até você importar a fatura detalhada";
@@ -3233,6 +3444,7 @@ document.addEventListener("click",function(ev){
     case "exImport": exSheet(t.dataset.m); break;
     case "exModo": if(sheetState && sheetState.type==="extrato" && sheetState.modo!==t.dataset.m){ closeSheet(); exSheet(t.dataset.m); } break;
     case "exEscolher": document.getElementById("exFile").click(); break;
+    case "exSenhaOk": exUsarSenha(); break;
     case "exImportar": exImportar(); break;
     case "exTodos": var sx=exLer(); sx.linhas.forEach(function(l){ l.on = t.dataset.v==="1" && !l.dup; }); exPrevia(); break;
     case "swEscolher": document.getElementById("swFile").click(); break;
@@ -3292,6 +3504,7 @@ document.addEventListener("keydown",function(ev){
     ev.preventDefault();
     var acoes={gcats:gcSave, gasto:saveGasto, entrada:saveEntrada, lista:lsSave, atalhos:atSave, despesa:salvarDespesa, acerto:salvarAcerto, grupo:salvarGrupo, minhaConta:salvarNome,
       conta:function(){ sheetState.modo==="criar"?criarConta():entrar(); }};
+    if(ev.target.id==="exSenha"){ exUsarSenha(); return; }
     if(acoes[sheetState.type]) acoes[sheetState.type]();
   }
 });
