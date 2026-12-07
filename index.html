@@ -987,12 +987,18 @@ function exTabela(rows){
   for(var r=0; r<Math.min(rows.length,40) && hi<0; r++){
     h=rows[r].map(norm);
     var col=function(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; };
-    iData=col(/^(data|date|dt)\b/); iDesc=col(/descri|title|histori|lancamento|estabelec|memo|detalhe|titulo|^nome|^compra$|^loja|^comercio/);
-    iVal=col(/^(valor|amount|value|quantia|montante|r\$|preco)/); var iBRL=col(/^(valor.*|)r\$|em reais|\(brl\)/); if(iBRL>=0) iVal=iBRL;   // com colunas em R$ e US$, vale a de reais iCred=col(/credito|^credit|entrada/); iDeb=col(/debito|^debit|saida/);
+    iData=col(/^(data|date|dt)\b/);
+    iVal=col(/^(valor|amount|value|quantia|montante|r\$|preco)/); var iBRL=col(/^(valor.*|)r\$|em reais|\(brl\)/); if(iBRL>=0) iVal=iBRL;   // com colunas em R$ e US$, vale a de reais
+    iCred=col(/credito|^credit|entrada/); iDeb=col(/debito|^debit|saida/);
     iTipo=col(/^(tipo|d\/c|c\/d|dc|cd|natureza|operacao)$/);
     iCat=col(/^categoria/); iParc=col(/^(parcela|parcelas|n parcela|num parcela)/); iTrans=col(/^(transacao|tipo de transacao|tipo de lancamento|tipo da transacao)/);
+    // descrição: os nomes mais claros primeiro (assim "Descrição" vence "Nome no cartão"), sem pegar a coluna de data, valor ou tipo
+    iDesc=-1;
+    [/descri/,/histori/,/estabelec/,/^(title|titulo)/,/memo|detalhe/,/lancamento/,/^(nome|compra$|loja|comercio)/].some(function(re){
+      for(var i=0;i<h.length;i++) if(re.test(h[i]) && i!==iData && i!==iVal && i!==iTrans && i!==iTipo){ iDesc=i; return true; }
+      return false;
+    });
     if(!titular) rows[r].forEach(function(c,ci){ if(/^(cliente|titular|nome do cliente|correntista)\s*:?$/.test(norm(c))){ for(var cj=ci+1;cj<rows[r].length;cj++){ var v2=String(rows[r][cj]==null?"":rows[r][cj]).trim(); if(v2){ titular=v2; break; } } } });
-    if(iDesc===iData) iDesc=col(/descri|title|histori|estabelec|memo|detalhe|titulo|^nome/);
     if(iData>=0 && iDesc>=0 && (iVal>=0 || iCred>=0 || iDeb>=0)) hi=r;
   }
   if(hi<0) return null;
@@ -1012,6 +1018,16 @@ function exTabela(rows){
     out.push({data:d, desc:desc, valor:v, tipo:"", trans:cel(iTrans), bcat:cel(iCat), parcCol:cel(iParc)});
   });
   return {linhas:out, cartao:cartao, titular:titular};
+}
+/* "Excel" de muitos bancos é, por dentro, uma página HTML com uma tabela */
+function exHTML(txt){
+  var doc=new DOMParser().parseFromString(txt,"text/html"), melhor=null;
+  [].forEach.call(doc.querySelectorAll("table"),function(tb){
+    var rows=[].map.call(tb.rows,function(tr){ return [].map.call(tr.cells,function(c){ return c.textContent.replace(/\s+/g," ").trim(); }); });
+    var t=exTabela(rows);
+    if(t && (!melhor || t.linhas.length>melhor.linhas.length)) melhor=t;
+  });
+  return melhor;
 }
 function exPlanilha(buf){
   return carregarScript("xlsx.js?v=1","XLSX").then(function(){
@@ -1265,7 +1281,10 @@ function exArquivo(file){
   rd.onload=function(){
     var u8=new Uint8Array(rd.result.slice(0,8));
     var zip=u8[0]===0x50 && u8[1]===0x4B, ole=u8[0]===0xD0 && u8[1]===0xCF;   // .xlsx é zip; .xls antigo é OLE
-    if(zip || ole || /\.xlsx?$/i.test(file.name||"")){
+    var txt=(zip||ole) ? "" : exDecodificar(rd.result);
+    // .xls em XML (Excel 2003) também vai para a biblioteca; .xls/.xlsx que por dentro é HTML ou CSV é lido aqui mesmo,
+    // porque a biblioteca leria "05/11/2026" como mês/dia e "12,50" como 1250
+    if(zip || ole || /urn:schemas-microsoft-com:office:spreadsheet/i.test(txt.slice(0,3000))){
       showErr(""); var bt=document.querySelector('#sheet [data-act="exEscolher"]'); if(bt){ bt.disabled=true; bt.textContent="Lendo planilha…"; }
       exPlanilha(rd.result).then(function(r){ exProcessar(r); }).catch(function(e){
         if(bt){ bt.disabled=false; bt.textContent="Escolher arquivo"; }
@@ -1273,8 +1292,10 @@ function exArquivo(file){
       });
       return;
     }
-    var txt=exDecodificar(rd.result), r=null;
-    if(/<OFX>|OFXHEADER|<STMTTRN>/i.test(txt)) r=exOFX(txt); else r=exCSV(txt);
+    var r=null;
+    if(/<OFX>|OFXHEADER|<STMTTRN>/i.test(txt)) r=exOFX(txt);
+    else if(/<table/i.test(txt)) r=exHTML(txt);
+    else r=exCSV(txt);
     exProcessar(r);
   };
   rd.onerror=function(){ showErr("Não consegui ler o arquivo."); };
